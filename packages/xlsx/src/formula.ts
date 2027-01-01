@@ -872,33 +872,53 @@ function has3dRef(
   strictAllCalls = false,
   visitedNames?: Set<string>,
   skipDynamicRefResolve = false,
+  scopedLocals?: Set<string>,
 ): boolean {
   if (depth > 16) return false;
   if (isRef3d(node, ctx.currentSheet)) return true;
-  // RT143-10 + RT144-07 + RT145-09 + RT146-11: Recurse into unary, binary, calls & defined-name bodies so 3D refs always reject cleanly with #VALUE!
-  if (node.kind === "unary") return has3dRef(node.arg, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve);
-  if (node.kind === "binary") return has3dRef(node.left, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve) || has3dRef(node.right, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve);
+  // RT143-10 + RT144-07 + RT145-09 + RT146-11 + RT166-07: Recurse into unary, binary, calls & defined-name bodies while respecting locally shadowed LET/LAMBDA params!
+  if (node.kind === "unary") return has3dRef(node.arg, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve, scopedLocals);
+  if (node.kind === "binary") return has3dRef(node.left, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve, scopedLocals) || has3dRef(node.right, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve, scopedLocals);
   // RT151-13: Recurse into LAMBDA/function invocation AST nodes so LAMBDA(x,x)(S1:S2!A1:A2) rejects cleanly with #VALUE!
   if (node.kind === "invoke") {
     return (
-      has3dRef(node.callee, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve) ||
-      node.args.some((a) => has3dRef(a, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve))
+      has3dRef(node.callee, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve, scopedLocals) ||
+      node.args.some((a) => has3dRef(a, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve, scopedLocals))
     );
   }
   if (node.kind === "call") {
+    // RT166-07: Track LET & LAMBDA local parameter scopes so locally bound `x`/`r` never falsely resolve workbook defined names!
+    if ((node.fn === "LET" || node.fn === "LET_ADD" || node.fn === "LEGACY.LET") && node.args.length >= 3 && node.args.length % 2 === 1) {
+      const nextLocals = new Set(scopedLocals ?? []);
+      for (let i = 0; i < node.args.length - 1; i += 2) {
+        const nameNode = node.args[i]!;
+        const valNode = node.args[i + 1]!;
+        if (has3dRef(valNode, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve, nextLocals)) return true;
+        if (nameNode.kind === "name") nextLocals.add(nameNode.name.replace(/^_xlpm\./i, "").toLowerCase());
+      }
+      return has3dRef(node.args[node.args.length - 1]!, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve, nextLocals);
+    }
+    if ((node.fn === "LAMBDA" || node.fn === "LAMBDA_ADD" || node.fn === "LEGACY.LAMBDA") && node.args.length >= 1) {
+      const nextLocals = new Set(scopedLocals ?? []);
+      for (let i = 0; i < node.args.length - 1; i++) {
+        const pNode = node.args[i]!;
+        if (pNode.kind === "name") nextLocals.add(pNode.name.replace(/^_xlpm\./i, "").toLowerCase());
+      }
+      return has3dRef(node.args[node.args.length - 1]!, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve, nextLocals);
+    }
     const AGG_3D_FNS = new Set([
       "SUM", "AVERAGE", "AVERAGEA", "COUNT", "COUNTA", "MIN", "MINA", "MAX", "MAXA",
       "MEDIAN", "PRODUCT", "STDEV", "STDEV.S", "STDEV.P", "STDEVA", "STDEVPA",
       "VAR", "VAR.S", "VAR.P", "VARA", "VARPA", "AND", "OR", "SKEW", "KURT",
     ]);
     if (strictAllCalls || !AGG_3D_FNS.has(node.fn)) {
-      if (node.args.some((a) => has3dRef(a, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve))) return true;
+      if (node.args.some((a) => has3dRef(a, ctx, depth + 1, strictAllCalls, visitedNames, skipDynamicRefResolve, scopedLocals))) return true;
     }
   }
   if (strictAllCalls && node.kind === "name" && ctx.resolveDefinedName) {
     const cleanLocal = node.name.replace(/^_xlpm\./i, "").toLowerCase();
-    // RT152-11: Never resolve a locally shadowed LAMBDA/LET binding against workbook defined names!
-    if (ctx._letBindings?.has(cleanLocal)) return false;
+    // RT152-11 + RT166-07: Never resolve a locally shadowed LAMBDA/LET binding against workbook defined names!
+    if (ctx._letBindings?.has(cleanLocal) || scopedLocals?.has(cleanLocal)) return false;
     const k = node.name.toUpperCase();
     const seen = visitedNames ?? new Set<string>();
     if (!seen.has(k)) {
@@ -3913,8 +3933,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.VAR":
     case "VAR.S":
     case "VAR.S_ADD":
+    case "COM.MICROSOFT.VAR.S":
     case "LEGACY.VAR.S": {
-      const isComSv = fn === "COM.MICROSOFT.STDEV.S";
+      const isComSv = fn === "COM.MICROSOFT.STDEV.S" || fn === "COM.MICROSOFT.VAR.S";
       const isAddSv = fn === "MEDIAN_ADD" || fn === "STDEV_ADD" || fn === "STDEV.S_ADD" || fn === "VAR_ADD" || fn === "VAR.S_ADD" || isComSv;
       if ((isAddSv || fn === "LEGACY.MEDIAN" || fn === "LEGACY.STDEV" || fn === "LEGACY.STDEV.S" || fn === "LEGACY.VAR" || fn === "LEGACY.VAR.S") && args.length < 1) {
         return { status: "ERROR", errorCode: "#VALUE!" };
@@ -11125,19 +11146,29 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "WORKDAY.INTL":
     case "WORKDAY.INTL_ADD":
+    case "COM.MICROSOFT.WORKDAY.INTL":
     case "LEGACY.WORKDAY.INTL":
     case "NETWORKDAYS.INTL":
     case "NETWORKDAYS.INTL_ADD":
+    case "COM.MICROSOFT.NETWORKDAYS.INTL":
     case "LEGACY.NETWORKDAYS.INTL": {
-      const isNetIntl = fn === "NETWORKDAYS.INTL" || fn === "NETWORKDAYS.INTL_ADD" || fn === "LEGACY.NETWORKDAYS.INTL";
-      const isAddIntl = fn === "WORKDAY.INTL_ADD" || fn === "NETWORKDAYS.INTL_ADD";
+      const isNetIntl = fn === "NETWORKDAYS.INTL" || fn === "NETWORKDAYS.INTL_ADD" || fn === "COM.MICROSOFT.NETWORKDAYS.INTL" || fn === "LEGACY.NETWORKDAYS.INTL";
+      const isComIntl = fn === "COM.MICROSOFT.WORKDAY.INTL" || fn === "COM.MICROSOFT.NETWORKDAYS.INTL";
+      const isAddIntl = fn === "WORKDAY.INTL_ADD" || fn === "NETWORKDAYS.INTL_ADD" || isComIntl;
       const isLegacyIntl = isAddIntl || fn.startsWith("LEGACY.");
       if (args.length < 2 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isLegacyIntl && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isAddIntl && (args[0]!.kind === "range" || args[1]!.kind === "range")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const a0 = evaluateAst(args[0]!, ctx);
+      let intlCtx = ctx;
+      if (isComIntl) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        intlCtx = prep.evalCtx;
+      } else if (isAddIntl && (args[0]!.kind === "range" || args[1]!.kind === "range")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
+      }
+      const a0 = isComIntl ? evalComScalarSinglePass(args[0]!, intlCtx) : evaluateAst(args[0]!, ctx);
       if (a0.status !== "OK") return a0;
-      const a1 = evaluateAst(args[1]!, ctx);
+      const a1 = isComIntl ? evalComScalarSinglePass(args[1]!, intlCtx) : evaluateAst(args[1]!, ctx);
       if (a1.status !== "OK") return a1;
       if (isAddIntl) {
         if (a0.matrixErrors) { const fe = Object.values(a0.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
@@ -11159,10 +11190,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       let weekendMask: boolean[] = [false, false, false, false, false, true, true]; // default 1 = Sat/Sun
       if (args[2] && args[2].kind !== "empty_arg") {
         // RT121-20: Strict scalar range/matrix/matrixErrors/lambda guard on args[2] for WORKDAY.INTL_ADD & NETWORKDAYS.INTL_ADD!
-        if (isAddIntl && (args[2].kind === "range" || (args[2].kind === "name" && resolveAstToRefNode(args[2], ctx)?.kind === "range"))) {
+        if (!isComIntl && isAddIntl && (args[2].kind === "range" || (args[2].kind === "name" && resolveAstToRefNode(args[2], ctx)?.kind === "range"))) {
           return { status: "ERROR", errorCode: "#VALUE!" };
         }
-        const wRes = evaluateAst(args[2], ctx);
+        const wRes = isComIntl ? evalComScalarSinglePass(args[2], intlCtx) : evaluateAst(args[2], ctx);
         if (wRes.status !== "OK") return wRes;
         if (isAddIntl) {
           if (wRes.matrixErrors) { const fe = Object.values(wRes.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
@@ -11188,7 +11219,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           return Math.trunc(hs);
         };
         if (hArg.kind === "range" || hArg.kind === "ref") {
-          const hCells = collectRangeCells(hArg, ctx);
+          const hCells = collectRangeCells(hArg, intlCtx);
           if (hCells.status !== "OK") return { status: hCells.status, errorCode: hCells.errorCode, reason: hCells.reason };
           for (const hv of hCells.values) {
             const p = parseH(hv);
@@ -11197,8 +11228,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             holidays.add(p);
           }
         } else {
-          const hvRes = evaluateAst(hArg, { ...ctx, _arrayContext: true });
+          const hvRes = evaluateAst(hArg, { ...intlCtx, _arrayContext: true });
           if (hvRes.status !== "OK") return hvRes;
+          if (isComIntl && hvRes.refNode && isRef3d(hvRes.refNode, intlCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
           if (isAddIntl && hvRes.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
           if (hvRes.matrixErrors) {
             const firstErrKey = Object.keys(hvRes.matrixErrors)[0];
@@ -11315,12 +11347,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // ── v2.6.0: 25 NEW INSTITUTIONAL EXCEL FUNCTIONS (206 -> 231 Functions!) ──
     case "GAMMA":
     case "GAMMA_ADD":
+    case "COM.MICROSOFT.GAMMA":
     case "LEGACY.GAMMA": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.GAMMA" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const r = evaluateAst(args[0]!, ctx);
+      const isComGamma = fn === "COM.MICROSOFT.GAMMA";
+      if ((fn === "LEGACY.GAMMA" || isComGamma) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      let r: EvalResult;
+      if (isComGamma) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        r = evalComScalarSinglePass(args[0]!, prep.evalCtx);
+      } else {
+        r = evaluateAst(args[0]!, ctx);
+      }
       if (r.status !== "OK") return r;
-      if ((fn === "GAMMA_ADD" || fn === "LEGACY.GAMMA") && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "GAMMA_ADD" || fn === "LEGACY.GAMMA" || isComGamma) && typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(r.value);
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x) || x === 0 || (x < 0 && Number.isInteger(x))) return { status: "ERROR", errorCode: "#NUM!" };
@@ -12530,11 +12571,21 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.MODE":
     case "MODE.SNGL":
     case "MODE.SNGL_ADD":
+    case "COM.MICROSOFT.MODE.SNGL":
     case "LEGACY.MODE.SNGL": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isAddMode = fn === "MODE.SNGL_ADD" || fn === "MODE_ADD";
+      const isComMode = fn === "COM.MICROSOFT.MODE.SNGL";
+      const isAddMode = fn === "MODE.SNGL_ADD" || fn === "MODE_ADD" || isComMode;
       if ((fn === "LEGACY.MODE.SNGL" || isAddMode) && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const nums: number[] = [];
+      if (isComMode) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        for (const arg of args) {
+          const err = collectComArrayNumbers(arg, prep.evalCtx, nums);
+          if (err) return err;
+        }
+      } else {
       for (const arg of args) {
         if (arg.kind === "empty_arg") continue;
         // RT46-08 + RT46-09 + RT117-13/22: Handle single-cell `ref` & unwrap VSTACK/matrices, reject direct boolean & non-finite!
@@ -12575,6 +12626,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
             if (Number.isFinite(n)) nums.push(n);
           }
         }
+      }
       }
       // RT17-13: Two-pass over insertion-ordered Map so ties return the FIRST value encountered in input order!
       const counts = new Map<number, number>();
@@ -12746,15 +12798,25 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "SKEW.P":
     case "SKEW.P_ADD":
+    case "COM.MICROSOFT.SKEW.P":
     case "LEGACY.SKEW.P":
     case "SKEWP":
     case "SKEWP_ADD":
     case "LEGACY.SKEWP": {
       if (args.length < 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isLegacySkewP = fn === "SKEW.P_ADD" || fn === "SKEWP_ADD" || fn === "LEGACY.SKEW.P" || fn === "LEGACY.SKEWP";
+      const isComSkewP = fn === "COM.MICROSOFT.SKEW.P";
+      const isLegacySkewP = fn === "SKEW.P_ADD" || fn === "SKEWP_ADD" || isComSkewP || fn === "LEGACY.SKEW.P" || fn === "LEGACY.SKEWP";
       if (fn === "SKEWP_ADD" && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isLegacySkewP && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       const nums: number[] = [];
+      if (isComSkewP) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        for (const arg of args) {
+          const err = collectComArrayNumbers(arg, prep.evalCtx, nums);
+          if (err) return err;
+        }
+      } else {
       for (const arg of args) {
         if (arg.kind === "empty_arg") continue;
         if (arg.kind === "range" || arg.kind === "ref") {
@@ -12803,6 +12865,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           }
         }
       }
+      }
       if (nums.length < 3) return { status: "ERROR", errorCode: "#DIV/0!" };
       let scale = 0;
       for (const v of nums) scale = Math.max(scale, Math.abs(v));
@@ -12826,17 +12889,26 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.ERF":
     case "ERF.PRECISE":
     case "ERF.PRECISE_ADD":
+    case "COM.MICROSOFT.ERF.PRECISE":
     case "LEGACY.ERF.PRECISE": {
-      if ((fn === "ERF.PRECISE" || fn === "ERF.PRECISE_ADD" || fn === "LEGACY.ERF.PRECISE") ? args.length !== 1 : args.length < 1 || args.length > 2) {
+      const isComErfP = fn === "COM.MICROSOFT.ERF.PRECISE";
+      if ((fn === "ERF.PRECISE" || fn === "ERF.PRECISE_ADD" || isComErfP || fn === "LEGACY.ERF.PRECISE") ? args.length !== 1 : args.length < 1 || args.length > 2) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if ((fn === "LEGACY.ERF" || fn === "LEGACY.ERF.PRECISE" || fn === "ERF.PRECISE_ADD") && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
+      if ((fn === "LEGACY.ERF" || fn === "LEGACY.ERF.PRECISE" || fn === "ERF.PRECISE_ADD" || isComErfP) && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       if (fn === "ERF.PRECISE_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
-      const r0 = evaluateAst(args[0]!, ctx);
+      let r0: EvalResult;
+      if (isComErfP) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        r0 = evalComScalarSinglePass(args[0]!, prep.evalCtx);
+      } else {
+        r0 = evaluateAst(args[0]!, ctx);
+      }
       if (r0.status !== "OK") return r0;
-      if (r0.lambda || typeof r0.value === "boolean" || (fn === "ERF.PRECISE_ADD" && r0.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r0.lambda || typeof r0.value === "boolean" || ((fn === "ERF.PRECISE_ADD" || isComErfP) && r0.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       const x0 = toArithNum(r0.value);
       if (Number.isNaN(x0)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x0)) return { status: "ERROR", errorCode: "#NUM!" };
@@ -12863,13 +12935,22 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.ERFC":
     case "ERFC.PRECISE":
     case "ERFC.PRECISE_ADD":
+    case "COM.MICROSOFT.ERFC.PRECISE":
     case "LEGACY.ERFC.PRECISE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn === "LEGACY.ERFC" || fn === "LEGACY.ERFC.PRECISE" || fn === "ERFC.PRECISE_ADD") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isComErfcP = fn === "COM.MICROSOFT.ERFC.PRECISE";
+      if ((fn === "LEGACY.ERFC" || fn === "LEGACY.ERFC.PRECISE" || fn === "ERFC.PRECISE_ADD" || isComErfcP) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "ERFC.PRECISE_ADD" && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
-      const r0 = evaluateAst(args[0]!, ctx);
+      let r0: EvalResult;
+      if (isComErfcP) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        r0 = evalComScalarSinglePass(args[0]!, prep.evalCtx);
+      } else {
+        r0 = evaluateAst(args[0]!, ctx);
+      }
       if (r0.status !== "OK") return r0;
-      if (r0.lambda || typeof r0.value === "boolean" || (fn === "ERFC.PRECISE_ADD" && r0.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (r0.lambda || typeof r0.value === "boolean" || ((fn === "ERFC.PRECISE_ADD" || isComErfcP) && r0.matrix)) return { status: "ERROR", errorCode: "#VALUE!" };
       const x = toArithNum(r0.value);
       if (Number.isNaN(x)) return { status: "ERROR", errorCode: "#VALUE!" };
       if (!Number.isFinite(x)) return { status: "ERROR", errorCode: "#NUM!" };
@@ -13438,6 +13519,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "CEILING.PRECISE":
     case "CEILING.PRECISE_ADD":
+    case "COM.MICROSOFT.CEILING.PRECISE":
     case "LEGACY.CEILING.PRECISE":
     case "ECMA.CEILING":
     case "ECMA.CEILING_ADD":
@@ -13448,16 +13530,25 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.ISO.CEILING":
     case "FLOOR.PRECISE":
     case "FLOOR.PRECISE_ADD":
+    case "COM.MICROSOFT.FLOOR.PRECISE":
     case "LEGACY.FLOOR.PRECISE": {
       if (args.length < 1 || args.length > 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isComIsoCeil = fn === "COM.MICROSOFT.ISO.CEILING";
+      const isComPreciseCf = fn === "COM.MICROSOFT.CEILING.PRECISE" || fn === "COM.MICROSOFT.FLOOR.PRECISE";
+      const isComIsoCeil = fn === "COM.MICROSOFT.ISO.CEILING" || isComPreciseCf;
       const isStrictIsoCeil = fn.startsWith("LEGACY.") || fn.endsWith("_ADD") || isComIsoCeil;
       if (isStrictIsoCeil && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (isComIsoCeil && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn.endsWith("_ADD") || isComIsoCeil) && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
-        return { status: "ERROR", errorCode: "#VALUE!" };
+      let cfEvalCtx = ctx;
+      if (isComPreciseCf) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        cfEvalCtx = prep.evalCtx;
+      } else {
+        if (isComIsoCeil && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+        if ((fn.endsWith("_ADD") || isComIsoCeil) && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
       }
-      const r0 = evaluateAst(args[0]!, ctx);
+      const r0 = isComPreciseCf ? evalComScalarSinglePass(args[0]!, cfEvalCtx) : evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
       if (r0.lambda || (isStrictIsoCeil && (r0.matrix || typeof r0.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
       const num = toArithNum(r0.value);
@@ -13468,7 +13559,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         if (args[1]!.kind === "empty_arg") {
           sig = 0;
         } else {
-          const r1 = evaluateAst(args[1]!, ctx);
+          const r1 = isComPreciseCf ? evalComScalarSinglePass(args[1]!, cfEvalCtx) : evaluateAst(args[1]!, ctx);
           if (r1.status !== "OK") return r1;
           if (r1.lambda || (isStrictIsoCeil && (r1.matrix || typeof r1.value === "boolean"))) return { status: "ERROR", errorCode: "#VALUE!" };
           sig = toArithNum(r1.value);
@@ -13484,9 +13575,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         return Number.isFinite(num) ? { status: "OK", value: num === 0 ? 0 : num } : { status: "ERROR", errorCode: "#NUM!" };
       }
       const roundedQ = Math.round(q);
-      // RT18-13 & RT109-06: Tight 1e-14 relative snap tolerance ONLY for non-zero integer multiples (never snap tiny nonzero ratios like 4.3/1e308 to 0!)
-      const exactInt = roundedQ !== 0 && Math.abs(q - roundedQ) <= 1e-14 * Math.abs(q);
-      const isFloorP = fn === "FLOOR.PRECISE" || fn === "FLOOR.PRECISE_ADD" || fn === "LEGACY.FLOOR.PRECISE";
+      // RT18-13 & RT109-06 & RT166-15: Tight snap tolerance (4*EPSILON for COM.MICROSOFT.CEILING/FLOOR.PRECISE so 1+1e-14 still ceils to 2!)
+      const snapTol = isComPreciseCf ? 4 * Number.EPSILON * Math.abs(q) : 1e-14 * Math.abs(q);
+      const exactInt = roundedQ !== 0 && Math.abs(q - roundedQ) <= snapTol;
+      const isFloorP = fn === "FLOOR.PRECISE" || fn === "FLOOR.PRECISE_ADD" || fn === "COM.MICROSOFT.FLOOR.PRECISE" || fn === "LEGACY.FLOOR.PRECISE";
       const k = exactInt ? roundedQ : isFloorP ? Math.floor(q) : Math.ceil(q);
       const res = k * step;
       return Number.isFinite(res) ? { status: "OK", value: res === 0 ? 0 : res } : { status: "ERROR", errorCode: "#NUM!" };

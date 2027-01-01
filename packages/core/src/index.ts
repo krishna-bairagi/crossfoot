@@ -162,4 +162,5 @@ export * from "./franchiseWbsEngine.ts";
 export * from "./creditCardMasterTrustEngine.ts";
 export * from "./studentLoanAbsEngine.ts";
 export * from "./catBondIlsEngine.ts";
+export * from "./naturalCapitalTimoEngine.ts";
 export * from "./dealRoom.ts";

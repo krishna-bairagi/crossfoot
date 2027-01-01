@@ -400,6 +400,8 @@ import {
   runStudentLoanAbsAuditFromPdf,
   renderCatBondIlsMarkdown,
   runCatBondIlsAudit,
+  renderNaturalCapitalTimoMarkdown,
+  runNaturalCapitalTimoAudit,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -677,6 +679,7 @@ import {
   type CreditCardMasterTrustReport,
   type StudentLoanAbsReport,
   type CatBondIlsReport,
+  type NaturalCapitalTimoReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -844,6 +847,7 @@ import {
   exportCreditCardMasterTrustAuditXlsx,
   exportStudentLoanAbsAuditXlsx,
   exportCatBondIlsAuditXlsx,
+  exportNaturalCapitalTimoAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1100,6 +1104,7 @@ interface StudioState {
   creditCardMasterTrustReport: CreditCardMasterTrustReport | null;
   studentLoanAbsReport: StudentLoanAbsReport | null;
   catBondIlsReport: CatBondIlsReport | null;
+  naturalCapitalTimoReport: NaturalCapitalTimoReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1299,6 +1304,7 @@ const state: StudioState = {
   creditCardMasterTrustReport: null,
   studentLoanAbsReport: null,
   catBondIlsReport: null,
+  naturalCapitalTimoReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2078,6 +2084,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetSlabsCopyState();
   state.catBondIlsReport = null;
   resetIlsCopyState();
+  state.naturalCapitalTimoReport = null;
+  resetTimoCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2322,6 +2330,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetSlabsCopyState();
   state.catBondIlsReport = null;
   resetIlsCopyState();
+  state.naturalCapitalTimoReport = null;
+  resetTimoCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -2713,6 +2723,12 @@ function recomputeReportAndRender(): void {
     else {
       state.catBondIlsReport = null;
       resetIlsCopyState();
+    }
+    const timoPanelSolo = document.getElementById("timo-panel");
+    if (timoPanelSolo && !timoPanelSolo.classList.contains("hidden")) recomputeAndRenderTimoPanel();
+    else {
+      state.naturalCapitalTimoReport = null;
+      resetTimoCopyState();
     }
     return;
   }
@@ -3733,6 +3749,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.catBondIlsReport = null;
     resetIlsCopyState();
+  }
+  const timoPanel = document.getElementById("timo-panel");
+  if (timoPanel && !timoPanel.classList.contains("hidden")) {
+    recomputeAndRenderTimoPanel();
+  } else {
+    state.naturalCapitalTimoReport = null;
+    resetTimoCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -4982,6 +5005,8 @@ function resetByodSessionState(): void {
   resetSlabsCopyState();
   state.catBondIlsReport = null;
   resetIlsCopyState();
+  state.naturalCapitalTimoReport = null;
+  resetTimoCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6005,6 +6030,7 @@ function wireEvents(): void {
       closeCcabsPanel();
       closeSlabsPanel();
       closeIlsPanel();
+      closeTimoPanel();
       return;
     }
 
@@ -6705,6 +6731,7 @@ function wireEvents(): void {
   wireCcabsPanelEvents();
   wireSlabsPanelEvents();
   wireIlsPanelEvents();
+  wireTimoPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -6895,6 +6922,8 @@ function resetAllEngineReportState(): void {
   resetSlabsCopyState();
   state.catBondIlsReport = null;
   resetIlsCopyState();
+  state.naturalCapitalTimoReport = null;
+  resetTimoCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -9192,6 +9221,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (ilsGrid) clearChildren(ilsGrid);
   const ilsTbody = document.getElementById("ils-checks-tbody");
   if (ilsTbody) clearChildren(ilsTbody);
+  document.getElementById("timo-panel")?.classList.add("hidden");
+  document.getElementById("open-timo-btn")?.setAttribute("aria-expanded", "false");
+  state.naturalCapitalTimoReport = null;
+  const timoSummary = document.getElementById("timo-summary");
+  if (timoSummary) timoSummary.textContent = "";
+  const timoExpBtn = document.getElementById("timo-export-xlsx-btn") as HTMLButtonElement | null;
+  if (timoExpBtn) timoExpBtn.disabled = true;
+  const timoCopyBtn = document.getElementById("timo-copy-md-btn") as HTMLButtonElement | null;
+  resetTimoCopyState();
+  if (timoCopyBtn) timoCopyBtn.disabled = true;
+  const timoGrid = document.getElementById("timo-summary-grid");
+  if (timoGrid) clearChildren(timoGrid);
+  const timoTbody = document.getElementById("timo-checks-tbody");
+  if (timoTbody) clearChildren(timoTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -46304,6 +46347,272 @@ function wireIlsPanelEvents(): void {
       if (gen === ilsCopyGen) {
         copyMdBtn.textContent = "Copy ILS Memo";
         showErrorBanner("Clipboard write blocked by browser — download ILS .xlsx instead.");
+      }
+    }
+  });
+}
+
+// ── v17.6.0 (Super-Engine #54 · 1,890 Canonical Functions): Institutional Timberland, Farmland & Natural-Capital TIMO / REIT Drawer ──
+let timoCopyGen = 0;
+let timoCopyTimer: ReturnType<typeof setTimeout> | null = null;
+
+function resetTimoCopyState(): void {
+  timoCopyGen++;
+  if (timoCopyTimer) {
+    clearTimeout(timoCopyTimer);
+    timoCopyTimer = null;
+  }
+  const btn = document.getElementById("timo-copy-md-btn");
+  if (btn) btn.textContent = "Copy TIMO Memo";
+}
+
+function closeTimoPanel(): void {
+  const panel = document.getElementById("timo-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-timo-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetTimoCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderTimoPanel(): void {
+  const summaryEl = document.getElementById("timo-summary");
+  const gridEl = document.getElementById("timo-summary-grid");
+  const tbody = document.getElementById("timo-checks-tbody");
+  const exportBtn = document.getElementById("timo-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("timo-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetTimoCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .csv) or PDF Timberland / Farmland TIMO / REIT model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.naturalCapitalTimoReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materialityDollars: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runNaturalCapitalTimoAudit(state.xlsxModel, opts)
+    : runNaturalCapitalTimoAudit(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runNaturalCapitalTimoAudit(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.naturalCapitalTimoReport = report;
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = report.warnings[0] || "No Natural-Capital / TIMO appraisal schedule detected.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = report.currency || "USD";
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : `${ccy} `;
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fu = (v?: number, dec = 0, suf = "") => (v !== undefined && Number.isFinite(v) ? `${v < 0 ? "-" : ""}${ccySym}${Math.abs(v).toFixed(dec)}${suf}` : "—");
+  const fp = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const fq = (v?: number, u = "") => (v !== undefined && Number.isFinite(v) ? `${v.toLocaleString("en-US", { maximumFractionDigits: 0 })}${u}` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `TIMO / Natural Cap ${m.timoScore}/100 (${m.timoGrade}) · ${report.overallStatus} · GAV ${fm(m.totalAppraisedValue)} · LTV ${fp(m.ltvPct)} · Harvest/Growth ${fp(m.harvestToGrowthPct)} · ${report.passCount} Pass · ${report.warningCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: NaturalCapitalTimoReport["checks"]): "PASS" | "WARN" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WARN") ? "WARN" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WARN" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WARN" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status === "WARN" ? "WATCH" : status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => c.kind === "TIMO_FORMULA_INTEGRITY" && c.status === "FAIL");
+  const cVal = report.checks.filter((c) => c.kind === "TIMO_LAND_VALUATION");
+  const cBio = report.checks.filter((c) => c.kind === "TIMO_BIOLOGICAL_GROWTH");
+  const cNoi = report.checks.filter((c) => c.kind === "TIMO_NOI_RETURNS");
+  const cEsg = report.checks.filter((c) => c.kind === "TIMO_ESG_CARBON" || c.kind === "TIMO_TRACT_SCHEDULE");
+
+  if (cErr.length > 0) {
+    addCard("Formula & Data Integrity Gate", "FAIL", [
+      `${cErr.length} integrity check failed on Natural-Capital / TIMO sheets`,
+      "Quarterly IAS 41 appraisal & NAV binder cannot sign off until resolved",
+    ]);
+  }
+  addCard("Land-Bank & IAS 41 Appraisal", cardSt(cVal), [
+    `Acres: ${fq(m.totalManagedAcres, " ac")} · GAV: ${fm(m.totalAppraisedValue)} (${fu(m.valuePerAcre, 0, "/ac")})`,
+    `NAV: ${fm(m.netAssetValue)} · Debt: ${fm(m.totalFundDebt)} · LTV: ${fp(m.ltvPct)}`,
+  ]);
+  addCard("Biological Growth & Harvest", cardSt(cBio), [
+    `Growth: ${fq(m.biologicalGrowthTons, " t")} · Harvest: ${fq(m.harvestedVolumeTons, " t")}`,
+    `Harvest/Growth: ${fp(m.harvestToGrowthPct)} · Stumpage: ${fu(m.stumpagePricePerTon, 2, "/t")}`,
+  ]);
+  addCard("NOI, Cash Yield & NCREIF Return", cardSt(cNoi), [
+    `Revenue: ${fm(m.totalRevenue)} · NOI: ${fm(m.noi)} · Yield: ${fp(m.cashYieldPct)}`,
+    `Total Return: ${fp(m.totalReturnPct)} · DSCR: ${fx(m.dscr)}`,
+  ]);
+  if (cEsg.length > 0) {
+    addCard("ESG, Carbon & Regional Tracts", cardSt(cEsg), [
+      `FSC/SFI Certified: ${fp(m.certifiedAcreagePct)} · Carbon: ${m.carbonIntensityPerAcre !== undefined ? `${m.carbonIntensityPerAcre.toFixed(2)} tCO2e/ac` : "—"}`,
+      `Tracts: ${m.tractCount} · Max Region: ${fp(m.maxRegionSharePct)}`,
+    ]);
+  }
+
+  const fmtVal = (v: number | undefined, unit: NaturalCapitalTimoReport["checks"][number]["unit"]) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (unit === "PCT") return `${v.toFixed(2)}%`;
+    if (unit === "MULT") return `${v.toFixed(2)}x`;
+    if (unit === "TCO2E_ACRE") return `${v.toFixed(2)} tCO2e/ac`;
+    if (unit === "ACRES") return `${v.toLocaleString("en-US", { maximumFractionDigits: 0 })} ac`;
+    if (unit === "TONS") return `${v.toLocaleString("en-US", { maximumFractionDigits: 0 })} t`;
+    if (unit === "PER_ACRE") return fu(v, 0, "/ac");
+    if (unit === "COUNT") return v.toLocaleString("en-US", { maximumFractionDigits: 0 });
+    return fm(v);
+  };
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", c.id));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", c.title));
+    tdDesc.appendChild(el("div", "mono-sm muted", c.detail));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.expectedValue, c.unit)));
+    tr.appendChild(el("td", "mono-sm", fmtVal(c.actualValue, c.unit)));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sourceKind ?? "xlsx"}:${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (r.sourceKind !== "pdf" && validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", `${r.sheet}!${r.address}`);
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          const refText = r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`;
+          tdRefs.appendChild(el("span", "mono-sm muted", refText));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WARN" ? "sev-amber" : "sev-green"}`,
+        c.status === "WARN" ? "WATCH" : c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireTimoPanelEvents(): void {
+  const openBtn = document.getElementById("open-timo-btn");
+  const closeBtn = document.getElementById("close-timo-btn");
+  const panel = document.getElementById("timo-panel");
+  const exportXlsxBtn = document.getElementById("timo-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("timo-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderTimoPanel();
+    } else {
+      closeTimoPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeTimoPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.naturalCapitalTimoReport) recomputeAndRenderTimoPanel();
+    if (!state.naturalCapitalTimoReport || state.naturalCapitalTimoReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportNaturalCapitalTimoAuditXlsx(state.naturalCapitalTimoReport, state.engagement);
+      const base =
+        state.naturalCapitalTimoReport.sourceName
+          .replace(/\.(?:xlsx|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "natural_capital_timo";
+      triggerDownload(bytes, `${base}_TIMO_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`TIMO .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.naturalCapitalTimoReport) recomputeAndRenderTimoPanel();
+    if (!state.naturalCapitalTimoReport || state.naturalCapitalTimoReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++timoCopyGen;
+    if (timoCopyTimer) {
+      clearTimeout(timoCopyTimer);
+      timoCopyTimer = null;
+    }
+    const md = renderNaturalCapitalTimoMarkdown(state.naturalCapitalTimoReport, state.engagement)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy TIMO Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== timoCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied TIMO Memo ✓";
+      if (timoCopyTimer) clearTimeout(timoCopyTimer);
+      timoCopyTimer = setTimeout(() => {
+        if (gen !== timoCopyGen) return;
+        copyMdBtn.textContent = "Copy TIMO Memo";
+        timoCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === timoCopyGen) {
+        copyMdBtn.textContent = "Copy TIMO Memo";
+        showErrorBanner("Clipboard write blocked by browser — download TIMO .xlsx instead.");
       }
     }
   });

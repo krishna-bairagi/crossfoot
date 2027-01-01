@@ -297,6 +297,7 @@ import {
   type CreditCardMasterTrustReport,
   type StudentLoanAbsReport,
   type CatBondIlsReport,
+  type NaturalCapitalTimoReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -25538,5 +25539,176 @@ export function exportCatBondIlsAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_ILS_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_ILS_Tranches", rows: trancheRows },
+  ]);
+}
+
+/**
+ * v17.6.0: Export Institutional Timberland, Farmland & Natural-Capital TIMO / REIT Appraisal
+ * & Biological-Growth Audit to a 2-tab live-formula `.xlsx` workbook
+ * (`_Crossfoot_TIMO_Audit` + `_Crossfoot_TIMO_Tracts`).
+ */
+export function exportNaturalCapitalTimoAuditXlsx(
+  report: NaturalCapitalTimoReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const moneyStyleIdx = ccy === "USD" ? 7 : 5;
+  const pctStyleIdx = 4;
+  const numStyleIdx = 5;
+  const intStyleIdx = 8;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const intCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Math.trunc(v), styleIdx: intStyleIdx } : "—";
+  const numCell = (v: number | undefined, dec = 2): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: Number(v.toFixed(dec)), styleIdx: numStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Timberland, Farmland & Natural-Capital TIMO / REIT Audit", `v${report.version}`],
+    ["Natural-Capital Fund / REIT", safeText(engagement?.clientName || report.sourceName)],
+    ["Period / Currency", safeText(`${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Institutional Real Assets"}`)],
+    ["TIMO Integrity Score / Verdict", `${m.timoScore}/100 (${m.timoGrade}) · ${report.overallStatus}`],
+    ["Total Managed Acres / Total Appraised Value (GAV) / Value per Acre", intCell(m.totalManagedAcres), moneyCell(m.totalAppraisedValue), moneyCell(m.valuePerAcre)],
+    ["Standing Timber / Bare Land / Fund Debt / NAV", moneyCell(m.standingTimberValue), moneyCell(m.bareLandValue), moneyCell(m.totalFundDebt), moneyCell(m.netAssetValue)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 13; // 21
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+  const fTotal = hasChecks ? `=COUNTA(A${firstCheckRow}:A${lastCheckRow})` : "=0";
+  const fPass = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")` : "=0";
+  const fWarn = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WARN")` : "=0";
+  const fFail = hasChecks ? `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")` : "=0";
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Metric", "Value", "Formula / Notes"],
+    ["Total Checks Evaluated", { formula: fTotal, value: report.checks.length }, "Live COUNTA over Natural-Capital / TIMO proof ledger"],
+    ["PASS Checks", { formula: fPass, value: report.passCount }, "Live COUNTIF = PASS"],
+    ["WATCH Checks", { formula: fWarn, value: report.warningCount }, "Live COUNTIF = WARN"],
+    ["FAIL Checks", { formula: fFail, value: report.failCount }, "Live COUNTIF = FAIL"],
+    ["Live Formula Verdict", { formula: `=IF(B10=0,"INCOMPLETE",IF(B13>0,"FAIL",IF(B12>0,"WARN","PASS")))`, value: report.overallStatus }, "Auto-recalculates in Excel & Calc"],
+    ["Bio Growth (Tons) / Harvest Volume (Tons) / Harvest-to-Growth (%) / LTV (%)", intCell(m.biologicalGrowthTons), intCell(m.harvestedVolumeTons), pctCell(m.harvestToGrowthPct), pctCell(m.ltvPct)],
+    ["Total Revenue / NOI / Cash Yield (%) / DSCR", moneyCell(m.totalRevenue), moneyCell(m.noi), pctCell(m.cashYieldPct), numCell(m.dscr, 2)],
+    ["NCREIF Income (%) / Appreciation (%) / Total Return (%) / Certified (%)", pctCell(m.incomeReturnPct), pctCell(m.appreciationReturnPct), pctCell(m.totalReturnPct), pctCell(m.certifiedAcreagePct)],
+    ["Annual Carbon Seq (tCO2e) / Intensity (tCO2e/ac) / Tracts / Max Region (%)", intCell(m.annualNetCarbonSequestrationTco2), numCell(m.carbonIntensityPerAcre, 2), intCell(m.tractCount), pctCell(m.maxRegionSharePct)],
+    [],
+    ["Check ID", "Category", "Proof / Check", "Expected", "Actual", "Status", "Source Refs", "Detail"],
+  ];
+
+  const metricCell = (
+    v: number | undefined,
+    u: NaturalCapitalTimoReport["checks"][number]["unit"],
+  ): SimpleSheetInput["rows"][number][number] => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    if (u === "MONEY" || u === "PER_ACRE") return { value: v, styleIdx: moneyStyleIdx };
+    if (u === "PCT") return { value: v / 100, styleIdx: pctStyleIdx };
+    if (u === "MULT" || u === "TCO2E_ACRE") return { value: Number(v.toFixed(2)), styleIdx: numStyleIdx };
+    return { value: Math.trunc(v), styleIdx: intStyleIdx };
+  };
+
+  const checkRows: SimpleSheetInput["rows"] = report.checks.map((c) => {
+    const uniqRefs = [...new Set(c.refs.map((r) => (r.sourceKind === "pdf" ? `${r.sheet} (${r.address})` : `${r.sheet}!${r.address}`)))];
+    return [
+      safeText(c.id),
+      safeText(c.category),
+      safeText(c.title),
+      metricCell(c.expectedValue, c.unit),
+      metricCell(c.actualValue, c.unit),
+      safeText(c.status),
+      safeText(uniqRefs.join(", ") || "—"),
+      safeText(c.detail),
+    ];
+  });
+
+  const tractRows: SimpleSheetInput["rows"] = [
+    ["Tract", "Region", "Asset Type", "Acres", safeText(`Appraised Value (${ccy})`), safeText(`Value / Acre (${ccy})`), safeText(`NOI (${ccy})`), "FSC/SFI Certified (%)"],
+  ];
+
+  if (report.tracts.length > 0) {
+    const grouped = new Map<number, typeof report.tracts>();
+    for (const t of report.tracts) {
+      const k = t.tableIdx ?? 0;
+      const arr = grouped.get(k) ?? [];
+      arr.push(t);
+      grouped.set(k, arr);
+    }
+    const multiTbl = grouped.size > 1;
+    let curRow = 2;
+    let tblNum = 0;
+    for (const [, rows] of grouped.entries()) {
+      tblNum++;
+      const firstRow = curRow;
+      let sumAc = 0;
+      let sumVal = 0;
+      let sumNoi = 0;
+      let hasNoi = false;
+      for (const t of rows) {
+        sumAc += t.acres ?? 0;
+        sumVal += t.appraisedValue ?? 0;
+        if (t.noi !== undefined && Number.isFinite(t.noi)) {
+          sumNoi += t.noi;
+          hasNoi = true;
+        }
+        tractRows.push([
+          safeText(t.tractName),
+          safeText(t.region ?? "—"),
+          safeText(t.assetType ?? "—"),
+          intCell(t.acres),
+          moneyCell(t.appraisedValue),
+          moneyCell(t.valuePerAcre),
+          moneyCell(t.noi),
+          pctCell(t.certifiedPct),
+        ]);
+        curRow++;
+      }
+      const lastRow = curRow - 1;
+      tractRows.push([
+        multiTbl ? `Total Natural-Capital Portfolio (Schedule ${tblNum})` : "Total Natural-Capital Portfolio",
+        "—",
+        "—",
+        { formula: `=SUM(D${firstRow}:D${lastRow})`, value: sumAc, styleIdx: intStyleIdx },
+        { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumVal, styleIdx: moneyStyleIdx },
+        "—",
+        hasNoi ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumNoi, styleIdx: moneyStyleIdx } : "—",
+        "—",
+      ]);
+      curRow++;
+    }
+  } else {
+    tractRows.push([
+      "Consolidated Timberland / Farmland Portfolio (No Tract Schedule)",
+      "—",
+      "—",
+      intCell(m.totalManagedAcres),
+      moneyCell(m.totalAppraisedValue),
+      moneyCell(m.valuePerAcre),
+      moneyCell(m.noi),
+      pctCell(m.certifiedAcreagePct),
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_TIMO_Audit", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_TIMO_Tracts", rows: tractRows },
   ]);
 }
