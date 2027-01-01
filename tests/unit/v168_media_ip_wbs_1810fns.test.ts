@@ -67,7 +67,7 @@ function buildCleanMediaIpXlsx(): Uint8Array {
 
 describe("Crossfoot v16.8.0 — Enterprise Super-Engine #46 (Institutional Music Catalog, Film Library & Media Rights IP Securitization WBS) + 1,810 Canonical Functions", () => {
   test("1. Clean Institutional $1.28B Music Catalog WBS scores 100/100 (A+) PASS with 2-tab live-formula .xlsx export", async () => {
-    expect(CROSSFOOT_VERSION).toBe("16.8.0");
+    expect(CROSSFOOT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     const wb = await parseXlsxBytes(buildCleanMediaIpXlsx(), "concord_music_wbs.xlsx");
     const report = runMediaIpSecuritizationAudit(wb);
 

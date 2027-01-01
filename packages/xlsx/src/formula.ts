@@ -1344,6 +1344,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // v16.8.0 (1,810 CANONICAL FNS!!): 1-arg COM.MICROSOFT.* Date/Unicode/Math-Rounding broadcast
     "COM.MICROSOFT.ISOWEEKNUM", "COM.MICROSOFT.UNICHAR", "COM.MICROSOFT.UNICODE",
     "COM.MICROSOFT.CEILING.MATH", "COM.MICROSOFT.FLOOR.MATH", "COM.MICROSOFT.ISO.CEILING",
+    // v16.9.0 (1,820 CANONICAL FNS!!): 1-arg COM.MICROSOFT.ARABIC broadcast
+    "COM.MICROSOFT.ARABIC",
   ]);
   // RT36-04 + RT37-15 + RT42-14 + v5.4.0: Full multi-arg elementwise broadcast inside ARRAYFORMULA!
   const ELEMENTWISE_MULTIARG_FNS = new Set([
@@ -1383,6 +1385,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COM.MICROSOFT.VALUETOTEXT", "COM.MICROSOFT.NUMBERVALUE", "COM.MICROSOFT.PDURATION", "COM.MICROSOFT.RRI",
     // v16.8.0 (1,810 CANONICAL FNS!!): Multi-arg COM.MICROSOFT.* Date & Math-Rounding broadcast
     "COM.MICROSOFT.DAYS", "COM.MICROSOFT.CEILING.MATH", "COM.MICROSOFT.FLOOR.MATH", "COM.MICROSOFT.ISO.CEILING",
+    // v16.9.0 (1,820 CANONICAL FNS!!): Multi-arg COM.MICROSOFT.* Base/Comb/Bitwise broadcast
+    "COM.MICROSOFT.BASE", "COM.MICROSOFT.DECIMAL", "COM.MICROSOFT.COMBINA", "COM.MICROSOFT.PERMUTATIONA",
+    "COM.MICROSOFT.BITAND", "COM.MICROSOFT.BITOR", "COM.MICROSOFT.BITXOR", "COM.MICROSOFT.BITLSHIFT", "COM.MICROSOFT.BITRSHIFT",
     "DAYS360_ADD", "BASE_ADD", "DECIMAL_ADD",
     "T.INV.LT", "CHISQ.INV.LT", "F.INV.LT", "ROMAN_ADD", "COMBINA_ADD", "PERMUTATIONA_ADD",
     "NORM.DIST.LT", "LOGNORM.DIST.LT", "GAMMA.DIST.LT", "BINOM.DIST.LT", "POISSON.DIST.LT",
@@ -1610,6 +1615,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.CEILING.MATH" ||
       fn === "COM.MICROSOFT.FLOOR.MATH" ||
       fn === "COM.MICROSOFT.ISO.CEILING" ||
+      fn === "COM.MICROSOFT.BASE" ||
+      fn === "COM.MICROSOFT.DECIMAL" ||
+      fn === "COM.MICROSOFT.COMBINA" ||
+      fn === "COM.MICROSOFT.PERMUTATIONA" ||
+      fn === "COM.MICROSOFT.ARABIC" ||
+      fn === "COM.MICROSOFT.BITAND" ||
+      fn === "COM.MICROSOFT.BITOR" ||
+      fn === "COM.MICROSOFT.BITXOR" ||
+      fn === "COM.MICROSOFT.BITLSHIFT" ||
+      fn === "COM.MICROSOFT.BITRSHIFT" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -1653,6 +1668,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.CEILING.MATH" ||
       fn === "COM.MICROSOFT.FLOOR.MATH" ||
       fn === "COM.MICROSOFT.ISO.CEILING" ||
+      fn === "COM.MICROSOFT.BASE" ||
+      fn === "COM.MICROSOFT.DECIMAL" ||
+      fn === "COM.MICROSOFT.COMBINA" ||
+      fn === "COM.MICROSOFT.PERMUTATIONA" ||
+      fn === "COM.MICROSOFT.ARABIC" ||
+      fn === "COM.MICROSOFT.BITAND" ||
+      fn === "COM.MICROSOFT.BITOR" ||
+      fn === "COM.MICROSOFT.BITXOR" ||
+      fn === "COM.MICROSOFT.BITLSHIFT" ||
+      fn === "COM.MICROSOFT.BITRSHIFT" ||
       fn === "TO_TEXT_ADD" ||
       fn === "TO_PERCENT_ADD" ||
       fn === "TO_DOLLARS_ADD" ||
@@ -10957,14 +10982,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "COMBINA":
     case "COMBINA_ADD":
+    case "COM.MICROSOFT.COMBINA":
     case "LEGACY.COMBINA": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.COMBINA" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const r0 = evaluateAst(args[0]!, ctx);
+      if ((fn === "LEGACY.COMBINA" || fn === "COM.MICROSOFT.COMBINA") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "COM.MICROSOFT.COMBINA" && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = fn === "COM.MICROSOFT.COMBINA" ? evalStrictAddScalar(args[0]!, ctx, true) : evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      const r1 = evaluateAst(args[1]!, ctx);
+      const r1 = fn === "COM.MICROSOFT.COMBINA" ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
-      if ((fn === "COMBINA_ADD" || fn === "LEGACY.COMBINA") && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+      if ((fn === "COMBINA_ADD" || fn === "COM.MICROSOFT.COMBINA" || fn === "LEGACY.COMBINA") && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rn = toArithNum(r0.value);
@@ -10990,14 +11017,16 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "PERMUTATIONA":
     case "PERMUTATIONA_ADD":
+    case "COM.MICROSOFT.PERMUTATIONA":
     case "LEGACY.PERMUTATIONA": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.PERMUTATIONA" && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const r0 = evaluateAst(args[0]!, ctx);
+      if ((fn === "LEGACY.PERMUTATIONA" || fn === "COM.MICROSOFT.PERMUTATIONA") && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "COM.MICROSOFT.PERMUTATIONA" && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = fn === "COM.MICROSOFT.PERMUTATIONA" ? evalStrictAddScalar(args[0]!, ctx, true) : evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      const r1 = evaluateAst(args[1]!, ctx);
+      const r1 = fn === "COM.MICROSOFT.PERMUTATIONA" ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
-      if ((fn === "PERMUTATIONA_ADD" || fn === "LEGACY.PERMUTATIONA") && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+      if ((fn === "PERMUTATIONA_ADD" || fn === "COM.MICROSOFT.PERMUTATIONA" || fn === "LEGACY.PERMUTATIONA") && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rn = toArithNum(r0.value);
@@ -11012,23 +11041,28 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "BITAND":
     case "BITAND_ADD":
+    case "COM.MICROSOFT.BITAND":
     case "LEGACY.BITAND":
     case "BITOR":
     case "BITOR_ADD":
+    case "COM.MICROSOFT.BITOR":
     case "LEGACY.BITOR":
     case "BITXOR":
     case "BITXOR_ADD":
+    case "COM.MICROSOFT.BITXOR":
     case "LEGACY.BITXOR": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn.startsWith("LEGACY.") || fn.endsWith("_ADD")) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+      const isComBit = fn.startsWith("COM.MICROSOFT.");
+      if ((fn.startsWith("LEGACY.") || fn.endsWith("_ADD") || isComBit) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0 = evaluateAst(args[0]!, ctx);
+      if (isComBit && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = isComBit ? evalStrictAddScalar(args[0]!, ctx, true) : evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      const r1 = evaluateAst(args[1]!, ctx);
+      const r1 = isComBit ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
       if (r0.lambda || r1.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn.startsWith("LEGACY.") || fn.endsWith("_ADD")) && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+      if ((fn.startsWith("LEGACY.") || fn.endsWith("_ADD") || isComBit) && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const n0 = toArithNum(r0.value);
@@ -11050,7 +11084,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       }
       const b0 = BigInt(n0);
       const b1 = BigInt(n1);
-      const baseFn = fn.replace(/^LEGACY\.|_ADD$/g, "");
+      const baseFn = fn.replace(/^(?:LEGACY\.|COM\.MICROSOFT\.)|_ADD$/g, "");
       const res = baseFn === "BITAND" ? b0 & b1 : baseFn === "BITOR" ? b0 | b1 : b0 ^ b1;
       return { status: "OK", value: Number(res) };
     }
@@ -12314,20 +12348,24 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "BITLSHIFT":
     case "BITLSHIFT_ADD":
+    case "COM.MICROSOFT.BITLSHIFT":
     case "LEGACY.BITLSHIFT":
     case "BITRSHIFT":
     case "BITRSHIFT_ADD":
+    case "COM.MICROSOFT.BITRSHIFT":
     case "LEGACY.BITRSHIFT": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn.startsWith("LEGACY.") || fn.endsWith("_ADD")) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+      const isComShift = fn.startsWith("COM.MICROSOFT.");
+      if ((fn.startsWith("LEGACY.") || fn.endsWith("_ADD") || isComShift) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0 = evaluateAst(args[0]!, ctx);
+      if (isComShift && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = isComShift ? evalStrictAddScalar(args[0]!, ctx, true) : evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      const r1 = evaluateAst(args[1]!, ctx);
+      const r1 = isComShift ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
       if (r0.lambda || r1.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
-      if ((fn.startsWith("LEGACY.") || fn.endsWith("_ADD")) && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+      if ((fn.startsWith("LEGACY.") || fn.endsWith("_ADD") || isComShift) && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const n = toArithNum(r0.value);
@@ -12345,7 +12383,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       ) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      const baseFn = fn.replace(/^LEGACY\.|_ADD$/g, "");
+      const baseFn = fn.replace(/^(?:LEGACY\.|COM\.MICROSOFT\.)|_ADD$/g, "");
       const effLeft = baseFn === "BITLSHIFT" ? sh : -sh;
       if (effLeft >= 0) {
         const res = BigInt(n) << BigInt(effLeft);
@@ -12356,16 +12394,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "BASE":
     case "BASE_ADD":
+    case "COM.MICROSOFT.BASE":
     case "LEGACY.BASE": {
       if (args.length < 2 || args.length > 3) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.BASE" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || (args[2] && args[2].kind === "empty_arg"))) {
+      const isComBase = fn === "COM.MICROSOFT.BASE";
+      if ((fn === "LEGACY.BASE" || isComBase) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || (args[2] && args[2].kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0 = evaluateAst(args[0]!, ctx);
+      if (isComBase && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = isComBase ? evalStrictAddScalar(args[0]!, ctx, true) : evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      const r1 = evaluateAst(args[1]!, ctx);
+      const r1 = isComBase ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
-      if ((fn === "BASE_ADD" || fn === "LEGACY.BASE") && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+      if ((fn === "BASE_ADD" || isComBase || fn === "LEGACY.BASE") && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawN = toArithNum(r0.value);
@@ -12373,9 +12414,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       const rawMinLen =
         args[2] && args[2].kind !== "empty_arg"
           ? (() => {
-              const r2 = evaluateAst(args[2]!, ctx);
+              const r2 = isComBase ? evalStrictAddScalar(args[2]!, ctx, true) : evaluateAst(args[2]!, ctx);
               if (r2.status !== "OK") return r2;
-              if ((fn === "BASE_ADD" || fn === "LEGACY.BASE") && typeof r2.value === "boolean") {
+              if ((fn === "BASE_ADD" || isComBase || fn === "LEGACY.BASE") && typeof r2.value === "boolean") {
                 return { status: "ERROR" as const, errorCode: "#VALUE!" };
               }
               return toArithNum(r2.value);
@@ -12407,23 +12448,30 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "DECIMAL":
     case "DECIMAL_ADD":
+    case "COM.MICROSOFT.DECIMAL":
     case "LEGACY.DECIMAL": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.DECIMAL" && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
+      const isComDec = fn === "COM.MICROSOFT.DECIMAL";
+      if ((fn === "LEGACY.DECIMAL" || isComDec) && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const r0 = evaluateAst(args[0]!, ctx);
+      if (isComDec && args.some((a) => has3dRef(a, ctx, 0, true))) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = isComDec ? evalStrictAddScalar(args[0]!, ctx, true) : evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      const r1 = evaluateAst(args[1]!, ctx);
+      const r1 = isComDec ? evalStrictAddScalar(args[1]!, ctx, true) : evaluateAst(args[1]!, ctx);
       if (r1.status !== "OK") return r1;
-      if ((fn === "DECIMAL_ADD" || fn === "LEGACY.DECIMAL") && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
+      if ((fn === "DECIMAL_ADD" || isComDec || fn === "LEGACY.DECIMAL") && (typeof r0.value === "boolean" || typeof r1.value === "boolean")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
       const rawRadix = toArithNum(r1.value);
       if (Number.isNaN(rawRadix)) return { status: "ERROR", errorCode: "#VALUE!" };
       const radix = Math.trunc(rawRadix);
       if (!Number.isFinite(rawRadix) || radix < 2 || radix > 36) return { status: "ERROR", errorCode: "#NUM!" };
-      const rawText = toExcelText(r0.value);
+      // RT159-11: Preserve exact integer digits for numeric inputs >= 1e11 (toExcelText formats >= 1e11 in scientific notation "1e+11")!
+      const rawText =
+        typeof r0.value === "number" && Number.isInteger(r0.value) && r0.value >= 0 && r0.value < 9007199254740992
+          ? BigInt(r0.value).toString()
+          : toExcelText(r0.value);
       // RT49-10: Check raw string length <= 255 BEFORE trimming, and enforce Excel < 2^53 precision ceiling on DECIMAL_ADD & LEGACY.DECIMAL!
       if (rawText.length > 255) return { status: "ERROR", errorCode: "#VALUE!" };
       const s = rawText.trim().toUpperCase();
@@ -12435,7 +12483,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const d = alphabet.indexOf(s[i]!);
         if (d < 0) return { status: "ERROR", errorCode: "#NUM!" };
         acc = acc * rBig + BigInt(d);
-        if ((fn === "DECIMAL_ADD" || fn === "LEGACY.DECIMAL") && acc >= 9007199254740992n) {
+        if ((fn === "DECIMAL_ADD" || isComDec || fn === "LEGACY.DECIMAL") && acc >= 9007199254740992n) {
           return { status: "ERROR", errorCode: "#NUM!" };
         }
       }
@@ -12649,12 +12697,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "ARABIC":
     case "ARABIC_ADD":
+    case "COM.MICROSOFT.ARABIC":
     case "LEGACY.ARABIC": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "LEGACY.ARABIC" && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
-      const r0 = evaluateAst(args[0]!, ctx);
+      const isComArab = fn === "COM.MICROSOFT.ARABIC";
+      if ((fn === "LEGACY.ARABIC" || isComArab) && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+      if (isComArab && has3dRef(args[0]!, ctx, 0, true)) return { status: "ERROR", errorCode: "#VALUE!" };
+      const r0 = isComArab ? evalStrictAddScalar(args[0]!, ctx, true) : evaluateAst(args[0]!, ctx);
       if (r0.status !== "OK") return r0;
-      if ((fn === "ARABIC_ADD" || fn === "LEGACY.ARABIC") && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      if ((fn === "ARABIC_ADD" || isComArab || fn === "LEGACY.ARABIC") && typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       if (typeof r0.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
       const rawStr = toExcelText(r0.value);
       if (rawStr.length > 255) return { status: "ERROR", errorCode: "#VALUE!" };

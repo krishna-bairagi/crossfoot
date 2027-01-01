@@ -155,4 +155,5 @@ export * from "./pharmaRoyaltyRnpvEngine.ts";
 export * from "./taxEquityFlipEngine.ts";
 export * from "./gpuCloudSpvDebtEngine.ts";
 export * from "./mediaIpSecuritizationEngine.ts";
+export * from "./autoConsumerAbsEngine.ts";
 export * from "./dealRoom.ts";
