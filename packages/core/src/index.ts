@@ -196,4 +196,5 @@ export * from "./coldStorageInfraEngine.ts";
 export * from "./rngBiogasEngine.ts";
 export * from "./districtEnergyEngine.ts";
 export * from "./evChargingInfraEngine.ts";
+export * from "./wasteToEnergyEngine.ts";
 export * from "./dealRoom.ts";

@@ -331,6 +331,7 @@ import {
   type RngBiogasAuditReport,
   type DistrictEnergyAuditReport,
   type EvChargingAuditReport,
+  type WasteToEnergyAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -31097,5 +31098,140 @@ export function exportEvChargingInfraAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_EV_Charging", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_EV_Counterparties", rows: cpRows },
+  ]);
+}
+
+/**
+ * Export Crossfoot v21.3.0 Institutional Waste-to-Energy (WtE), MSW Tipping-Fee &
+ * Thermal Recovery Project-Finance Audit to live-formula 2-tab `.xlsx`
+ * (`_Crossfoot_Waste_To_Energy` + `_Crossfoot_WtE_Authorities`).
+ */
+export function exportWasteToEnergyAuditXlsx(
+  report: WasteToEnergyAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Waste-to-Energy (WtE) & Municipal Thermal Recovery Audit", safeText(`v${report.engineVersion}`)],
+    ["WtE Facility / Concession", safeText(engagement?.clientName || report.sourceName)],
+    ["Facility Type / Period / Currency", safeText(`${m.facilityType ?? "UNKNOWN"} · ${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Circular Infrastructure & EfW Project Finance"}`)],
+    ["WtE Integrity Score / Verdict", `${m.wteScore}/100 (${m.wteGrade}) · ${report.overallStatus}`],
+    ["Annual MSW (tons) / Util (%) / Boiler Avail (%) / Yield (MWh/ton) / Put-or-Pay (%)", decCell(m.annualWasteTons), pctCell(m.plantUtilizationPct), pctCell(m.boilerAvailabilityPct), decCell(m.powerYieldMwhPerTon), pctCell(m.putOrPaySharePct)],
+    ["Total Revenue / EBITDA / CFADS / Total CapEx / Senior Debt / LTC (%)", moneyCell(m.totalRevenue), moneyCell(m.ebitda), moneyCell(m.cfads), moneyCell(m.totalProjectCapex), moneyCell(m.seniorDebt), pctCell(m.ltcPct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 14; // 8 meta + 12 summary + 1 check header + 1 = row 22
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Audit Summary Metrics (Live Excel Formulas)", "Value"],
+    ["Total Checks Executed", hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length, styleIdx: 8 } : 0],
+    ["Checks Passed (PASS)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")`, value: report.passCount, styleIdx: 8 } : 0],
+    ["Checks Watch (WATCH)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")`, value: report.watchCount, styleIdx: 8 } : 0],
+    ["Checks Failed (FAIL)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : 0],
+    ["Overall Verdict", hasChecks && report.overallStatus !== "INCOMPLETE" ? { formula: `=IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS"))`, value: report.overallStatus } : report.overallStatus],
+    ["Project DSCR (x)", decCell(m.dscr)],
+    ["Project LLCR (x)", decCell(m.llcr)],
+    ["DSRA Runway (months)", decCell(m.dsraMonths)],
+    ["Waste-Supply WALT (yrs)", decCell(m.wasteSupplyWaltYrs)],
+    ["IG Municipal Mix (%)", pctCell(m.igMunicipalitySharePct)],
+    [],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = [
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...report.checks.map((ch) => [
+      safeText(ch.id),
+      safeText(ch.category),
+      safeText(ch.title),
+      safeText(ch.expected ?? "—"),
+      safeText(ch.actual ?? "—"),
+      ch.status,
+      safeText(ch.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(ch.detail),
+    ]),
+  ];
+
+  const authRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot WtE Host-Municipality & Waste Authority Credit Schedule", safeText(`v${report.engineVersion}`)],
+    ["Host Municipality / Authority", "Normalized Parent Group", "Credit Rating", "Investment Grade", "Annual Tons", `Annual Tipping Revenue (${ccy})`, "Share (%)"],
+  ];
+  if (report.municipalities.length > 0) {
+    const firstRow = 3;
+    let sumTons = 0;
+    let hasTons = false;
+    let sumRev = 0;
+    let hasRev = false;
+    let sumSh = 0;
+    let hasSh = false;
+    for (const row of report.municipalities) {
+      if (row.annualTons !== undefined && Number.isFinite(row.annualTons)) { sumTons += row.annualTons; hasTons = true; }
+      if (row.annualTippingRevenue !== undefined && Number.isFinite(row.annualTippingRevenue)) { sumRev += isZeroDec ? Math.round(row.annualTippingRevenue) : row.annualTippingRevenue; hasRev = true; }
+      if (row.sharePct !== undefined && Number.isFinite(row.sharePct)) { sumSh += row.sharePct; hasSh = true; }
+      authRows.push([
+        safeText(row.municipality) || "—",
+        safeText(row.municipalityGroup) || "—",
+        safeText(row.creditRating ?? "—"),
+        row.isInvestmentGrade === true ? "Yes" : row.isInvestmentGrade === false && row.creditRating !== "NR" ? "No" : "Unrated",
+        decCell(row.annualTons),
+        moneyCell(row.annualTippingRevenue),
+        pctCell(row.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.municipalities.length - 1;
+    authRows.push([
+      "Total Scheduled Municipal Authorities",
+      "—",
+      "—",
+      "—",
+      hasTons ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumTons, styleIdx: decStyleIdx } : "—",
+      hasRev ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumRev, styleIdx: moneyStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    authRows.push([
+      "Consolidated Municipal Waste Pool (No Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.annualWasteTons),
+      moneyCell(m.tippingFeeRevenue),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Waste_To_Energy", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_WtE_Authorities", rows: authRows },
   ]);
 }
