@@ -428,6 +428,7 @@
         <button id="open-coldstorage-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="coldstorage-panel" title="Audit Institutional Cold-Storage, Automated Logistics &amp; Refrigerated Warehouse CMBS / Infrastructure Models (Pallet Rollforward &amp; Economic Occupancy >= 82%, Storage Rent &amp; Handling Revenue Tie, Refrigeration kWh/Pallet Intensity &amp; NOI/AFFO Bridge, Appraised Cap Rate, LTV <= 65% &amp; Debt Yield >= 9.5%, CMBS DSCR >= 1.45x, Contract WALT, Fixed Commitments, DSRA &amp; IG Food-Processor Tenant Concentration — Super-Engine #84 · 2,190 CANONICAL Fns!!)">Cold Storage</button>
         <button id="open-rng-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="rng-panel" title="Audit Institutional Renewable Natural Gas (RNG), Landfill-Gas (LFG) &amp; Anaerobic-Digestion Biogas + EPA D3 RIN / LCFS / IRA §45Z Project-Finance Models (Biogas scfm×CH4×Recovery×Uptime Physics, 11.727 D3 RINs/MMBtu Conversion, Negative-CI Dairy AD &amp; §45Z Credit Stack, OpEx/CFADS Bridge, Pipeline Interconnect CapEx &amp; LTC, DSCR/LLCR, Gas-Rights Tail Cushion, DSRA &amp; IG Offtaker Concentration — LANDMARK Super-Engine #85 · 2,200 CANONICAL Fns!!)">RNG Biogas</button>
         <button id="open-district-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="district-panel" title="Audit Institutional District-Energy, Combined-Heat-and-Power (CHP) &amp; Microgrid Concession / Campus Thermal Infrastructure Models (Steam MLbs/hr &amp; Chilled-Water Cooling Tons, Availability >= 97%, Distribution Efficiency >= 85% &amp; CHP >= 75%, Fixed Capacity Share >= 50% &amp; Fuel Pass-Through >= 85%, OpEx/EBITDA/CFADS Bridge, Plant+Piping CapEx &amp; LTC, DSCR/LLCR/DSRA, Concession Tail &amp; Anchor Hospital/University IG Mix — Super-Engine #86 · 2,210 CANONICAL Fns!!)">District Energy</button>
+        <button id="open-evcharge-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="evcharge-panel" title="Audit Institutional Electric-Vehicle (EV) DC Fast-Charging Network, Fleet-Depot Electrification &amp; NEVI Infrastructure Project-Finance Models (DCFC Stall Throughput &amp; Utilization, Statutory 23 CFR §680.116 NEVI Uptime >= 97%, Retail Tariff vs Demand-Charge Spread &amp; Charging Gross Margin, OpEx/EBITDA/CFADS Bridge, Gross-to-Net CapEx &amp; NEVI Grant Offset, Net CapEx/Stall &amp; LTC, DSCR/LLCR/DSRA, Site-Host Lease Tail &amp; IG Partner Mix — Super-Engine #87 · 2,220 CANONICAL Fns!!)">EV Charging</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -6283,6 +6284,37 @@
       </div>
     </section>
 
+    <!-- v21.2.0 (2,220 CANONICAL FUNCTIONS!! · 87th ENTERPRISE SUPER-ENGINE!!): Interactive EV DC Fast-Charging, Fleet-Depot & NEVI Infrastructure Drawer -->
+    <section id="evcharge-panel" class="panel evcharge-panel hidden" role="region" aria-label="Institutional EV DC Fast-Charging, Fleet-Depot &amp; NEVI Infrastructure Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>EV DC Fast-Charging, Fleet-Depot &amp; NEVI Infrastructure Audit</h2>
+          <span id="evcharge-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="evcharge-export-xlsx-btn" class="mini-btn" type="button" disabled>EV Charging .xlsx</button>
+          <button id="evcharge-copy-md-btn" class="mini-btn" type="button" disabled>Copy EV Memo</button>
+          <button id="close-evcharge-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="evcharge-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>DCFC Stall Throughput &amp; NEVI Uptime (&gt;=97%), Tariff vs Demand-Charge Spread &amp; Charging Gross Margin, OpEx/CFADS Bridge, NEVI Grant CapEx Offset &amp; LTC, DSCR/LLCR/DSRA, Site-Host Lease Tail &amp; IG Partner Mix</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="evcharge-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -6558,7 +6590,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v21.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v21.2.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

@@ -330,6 +330,7 @@ import {
   type ColdStorageAuditReport,
   type RngBiogasAuditReport,
   type DistrictEnergyAuditReport,
+  type EvChargingAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -30961,5 +30962,140 @@ export function exportDistrictEnergyAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_District_Energy", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_District_Customers", rows: customerRows },
+  ]);
+}
+
+/**
+ * Export Crossfoot v21.2.0 Institutional EV DC Fast-Charging, Fleet-Depot & NEVI
+ * Infrastructure Project-Finance Audit to live-formula 2-tab `.xlsx`
+ * (`_Crossfoot_EV_Charging` + `_Crossfoot_EV_Counterparties`).
+ */
+export function exportEvChargingInfraAuditXlsx(
+  report: EvChargingAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional EV DC Fast-Charging, Fleet-Depot & NEVI Audit", safeText(`v${report.engineVersion}`)],
+    ["EV Charging Network / Portfolio", safeText(engagement?.clientName || report.sourceName)],
+    ["Network Type / Period / Currency", safeText(`${m.networkType ?? "UNKNOWN"} · ${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "EV Infrastructure & Clean Mobility Project Finance"}`)],
+    ["EV Charging Integrity Score / Verdict", `${m.evScore}/100 (${m.evGrade}) · ${report.overallStatus}`],
+    ["Active Stalls / NEVI Uptime (%) / Utilization (%) / Charging GM (%) / Net CapEx/Stall", decCell(m.activeStalls), pctCell(m.networkUptimePct), pctCell(m.utilizationPct), pctCell(m.chargingGrossMarginPct), moneyCell(m.netCapexPerStall)],
+    ["Total Revenue / EBITDA / CFADS / Net CapEx / Senior Debt / LTC (%)", moneyCell(m.totalRevenue), moneyCell(m.ebitda), moneyCell(m.cfads), moneyCell(m.netProjectCapex), moneyCell(m.seniorDebt), pctCell(m.ltcPct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 14; // 8 meta + 12 summary + 1 check header + 1 = row 22
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Audit Summary Metrics (Live Excel Formulas)", "Value"],
+    ["Total Checks Executed", hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length, styleIdx: 8 } : 0],
+    ["Checks Passed (PASS)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")`, value: report.passCount, styleIdx: 8 } : 0],
+    ["Checks Watch (WATCH)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")`, value: report.watchCount, styleIdx: 8 } : 0],
+    ["Checks Failed (FAIL)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : 0],
+    ["Overall Verdict", hasChecks && report.overallStatus !== "INCOMPLETE" ? { formula: `=IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS"))`, value: report.overallStatus } : report.overallStatus],
+    ["Project DSCR (x)", decCell(m.dscr)],
+    ["Project LLCR (x)", decCell(m.llcr)],
+    ["DSRA Runway (months)", decCell(m.dsraMonths)],
+    ["Fleet / OEM WALT (yrs)", decCell(m.fleetContractWaltYrs)],
+    ["IG Site-Host / Fleet Mix (%)", pctCell(m.igCounterpartySharePct)],
+    [],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = [
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...report.checks.map((ch) => [
+      safeText(ch.id),
+      safeText(ch.category),
+      safeText(ch.title),
+      safeText(ch.expected ?? "—"),
+      safeText(ch.actual ?? "—"),
+      ch.status,
+      safeText(ch.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(ch.detail),
+    ]),
+  ];
+
+  const cpRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot EV Charging Site-Host & Fleet Partner Credit Schedule", safeText(`v${report.engineVersion}`)],
+    ["Site-Host / Fleet / OEM Partner", "Normalized Parent Group", "Credit Rating", "Investment Grade", "Stalls", `Annual Revenue (${ccy})`, "Share (%)"],
+  ];
+  if (report.counterparties.length > 0) {
+    const firstRow = 3;
+    let sumStalls = 0;
+    let hasStalls = false;
+    let sumRev = 0;
+    let hasRev = false;
+    let sumSh = 0;
+    let hasSh = false;
+    for (const c of report.counterparties) {
+      if (c.stalls !== undefined && Number.isFinite(c.stalls)) { sumStalls += c.stalls; hasStalls = true; }
+      if (c.annualRevenue !== undefined && Number.isFinite(c.annualRevenue)) { sumRev += isZeroDec ? Math.round(c.annualRevenue) : c.annualRevenue; hasRev = true; }
+      if (c.sharePct !== undefined && Number.isFinite(c.sharePct)) { sumSh += c.sharePct; hasSh = true; }
+      cpRows.push([
+        safeText(c.counterparty) || "—",
+        safeText(c.counterpartyGroup) || "—",
+        safeText(c.creditRating ?? "—"),
+        c.isInvestmentGrade === true ? "Yes" : c.isInvestmentGrade === false && c.creditRating !== "NR" ? "No" : "Unrated",
+        decCell(c.stalls),
+        moneyCell(c.annualRevenue),
+        pctCell(c.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.counterparties.length - 1;
+    cpRows.push([
+      "Total Scheduled Partners",
+      "—",
+      "—",
+      "—",
+      hasStalls ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumStalls, styleIdx: decStyleIdx } : "—",
+      hasRev ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumRev, styleIdx: moneyStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    cpRows.push([
+      "Consolidated EV Network Pool (No Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.activeStalls),
+      moneyCell(m.totalRevenue),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_EV_Charging", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_EV_Counterparties", rows: cpRows },
   ]);
 }

@@ -371,14 +371,14 @@ function classifyCreditRating(raw?: string): { rating?: string; isIg?: boolean }
     if (IG_RATING_RE.test(tok)) return { rating: tok, isIg: true };
     if (HY_RATING_RE.test(tok)) return { rating: tok, isIg: false };
   }
-  if (/\b(investment\s*grade|ig\b|municipal\s*go|state\s*university|flagship\s*university|aa\s*hospital)\b/i.test(raw)) {
-    return { rating: "IG", isIg: true };
-  }
   if (/\b(unrated|not\s*rated|nr\b)\b/i.test(raw)) {
     return { rating: "NR", isIg: undefined };
   }
-  if (/\b(non[-\s]?ig|high\s*yield|sub[-\s]?investment|junk|speculative)\b/i.test(raw)) {
+  if (/\b(non[-\s]?ig|sub[-\s]?ig|ex[-\s]?ig|not\s+investment\s*grade|below\s+(?:investment\s*grade|ig)|high\s*yield|sub[-\s]?investment|junk|speculative)\b/i.test(raw)) {
     return { rating: "Sub-IG", isIg: false };
+  }
+  if (/(?<![a-z-])(?:investment\s*grade|ig\b|municipal\s*go|state\s*university|flagship\s*university|aa\s*hospital)\b/i.test(raw)) {
+    return { rating: "IG", isIg: true };
   }
   return {};
 }

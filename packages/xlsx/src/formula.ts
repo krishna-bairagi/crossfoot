@@ -13706,6 +13706,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "GAMMALN":
     case "LEGACY.GAMMALN":
     case "GAMMALN_ADD":
+    case "COM.MICROSOFT.GAMMALN":
     case "GAMMA.LN":
     case "GAMMA.LN_ADD":
     case "LEGACY.GAMMA.LN":
@@ -13714,15 +13715,23 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "LEGACY.GAMMALN.PRECISE":
     case "COM.MICROSOFT.GAMMALN.PRECISE": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      const isComGln = fn === "COM.MICROSOFT.GAMMALN.PRECISE";
+      const isComGln = fn === "COM.MICROSOFT.GAMMALN" || fn === "COM.MICROSOFT.GAMMALN.PRECISE";
       if ((fn === "GAMMALN_ADD" || fn === "GAMMA.LN_ADD" || fn === "GAMMALN.PRECISE_ADD" || isComGln || fn === "LEGACY.GAMMALN" || fn === "LEGACY.GAMMA.LN" || fn === "LEGACY.GAMMALN.PRECISE") && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "GAMMA.LN_ADD" && has3dRef(args[0]!, ctx)) return { status: "ERROR", errorCode: "#VALUE!" };
-      // RT141-14 + v18.1.0: Single-pass COM.MICROSOFT.GAMMALN.PRECISE supports 1x1 ranges & rejects nested 3D refs!
+      // RT141-14 + v18.1.0 + v21.2.0: Single-pass COM.MICROSOFT.GAMMALN / GAMMALN.PRECISE supports 1x1 ranges & rejects nested 3D refs!
       let r: EvalResult;
       if (isComGln) {
         const prep = prepareComStatSinglePass(args, ctx);
         if (!prep.ok) return prep.err;
-        r = evalComScalarSinglePass(args[0]!, prep.evalCtx);
+        r = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (r.status !== "OK") {
+          return r.status === "ERROR" ? cleanComErr(r) : { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) };
+        }
+        const pn = toComArithNum(r.value);
+        if (!pn.ok) return { status: "ERROR", errorCode: pn.errorCode };
+        if (pn.num <= 0) return { status: "ERROR", errorCode: "#NUM!" };
+        const out = gammaLnLanczos(pn.num);
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
       } else {
         const glnArg0 = args[0]!;
         const glnRef0 = glnArg0.kind === "name" ? (resolveAstToRefNode(glnArg0, ctx) ?? glnArg0) : glnArg0;
@@ -17250,7 +17259,95 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "PROB":
     case "PROB_ADD":
-    case "LEGACY.PROB": {
+    case "LEGACY.PROB":
+    case "COM.MICROSOFT.PROB": {
+      if (fn === "COM.MICROSOFT.PROB") {
+        if (args.length < 3 || args.length > 4 || args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const collectProbArr = (a: ExprNode): { status: "OK"; values: EvalScalar[]; rows: number; cols: number; isScalar: boolean; isRef: boolean } | { status: "ERROR" | "UNSUPPORTED"; errorCode?: string; reason?: string } => {
+          const ref = resolveComRefNodeStrict(a, prep.evalCtx);
+          if (ref.kind === "err") return cleanComErr(ref.err);
+          if (ref.kind === "union") return { status: "ERROR", errorCode: "#VALUE!" };
+          if (ref.kind === "ref") {
+            const c = collectPairedArrayShape(ref.refNode, prep.evalCtx);
+            return c.status === "OK" ? { ...c, isRef: true } : c.status === "ERROR" ? cleanComErr(c) : { status: "UNSUPPORTED", ...(c.reason ? { reason: c.reason } : {}) };
+          }
+          const ev = ref.preEvaluated ?? evaluateAst(ref.resolvedNode ?? a, { ...prep.evalCtx, _arrayContext: true });
+          if (ev.status !== "OK") return ev.status === "ERROR" ? cleanComErr(ev) : { status: "UNSUPPORTED", ...(ev.reason ? { reason: ev.reason } : {}) };
+          if (ev.refNode && isRef3d(ev.refNode, prep.evalCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (ev.matrixErrors) { const fe = Object.values(ev.matrixErrors)[0]; if (fe) return { status: "ERROR", errorCode: fe }; }
+          if (ev.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (ev.matrix) {
+            const flat: EvalScalar[] = [];
+            for (const row of ev.matrix) for (const v of row) flat.push(v);
+            return { status: "OK", values: flat, rows: ev.matrix.length, cols: ev.matrix[0]?.length ?? 0, isScalar: false, isRef: false };
+          }
+          return { status: "OK", values: [ev.value ?? null], rows: 1, cols: 1, isScalar: !ev.refNode, isRef: Boolean(ev.refNode) };
+        };
+        const xs = collectProbArr(args[0]!);
+        if (xs.status !== "OK") return xs;
+        const ps = collectProbArr(args[1]!);
+        if (ps.status !== "OK") return ps;
+        if (xs.rows !== ps.rows || xs.cols !== ps.cols || xs.values.length !== ps.values.length) {
+          return { status: "ERROR", errorCode: "#N/A" };
+        }
+        const loEv = evalComScalarSinglePass(args[2]!, prep.evalCtx, { allowBoolean: false });
+        if (loEv.status !== "OK") return loEv.status === "ERROR" ? cleanComErr(loEv) : { status: "UNSUPPORTED", ...(loEv.reason ? { reason: loEv.reason } : {}) };
+        const loP = toComArithNum(loEv.value);
+        if (!loP.ok) return { status: "ERROR", errorCode: loP.errorCode };
+        let hiVal = loP.num;
+        if (args[3]) {
+          const hiEv = evalComScalarSinglePass(args[3], prep.evalCtx, { allowBoolean: false });
+          if (hiEv.status !== "OK") return hiEv.status === "ERROR" ? cleanComErr(hiEv) : { status: "UNSUPPORTED", ...(hiEv.reason ? { reason: hiEv.reason } : {}) };
+          const hiP = toComArithNum(hiEv.value);
+          if (!hiP.ok) return { status: "ERROR", errorCode: hiP.errorCode };
+          hiVal = hiP.num;
+        }
+        let pSum = 0;
+        let matchSum = 0;
+        // RT199-13: Single-cell ref `A1` follows the same non-numeric-skipping rule as `1x1` range `A1:A1`; only direct scalar literals use strict coercion!
+        const xDirectScalar = xs.isScalar && !xs.isRef;
+        const pDirectScalar = ps.isScalar && !ps.isRef;
+        if (xDirectScalar || pDirectScalar) {
+          let xv: number | null = null;
+          let pv: number | null = null;
+          if (xDirectScalar) {
+            if (typeof xs.values[0] === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+            const xp = toComArithNum(xs.values[0]);
+            if (!xp.ok) return { status: "ERROR", errorCode: xp.errorCode };
+            xv = xp.num;
+          } else if (typeof xs.values[0] === "number") {
+            if (!Number.isFinite(xs.values[0])) return { status: "ERROR", errorCode: "#NUM!" };
+            xv = xs.values[0];
+          }
+          if (pDirectScalar) {
+            if (typeof ps.values[0] === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+            const pp = toComArithNum(ps.values[0]);
+            if (!pp.ok) return { status: "ERROR", errorCode: pp.errorCode };
+            pv = pp.num;
+          } else if (typeof ps.values[0] === "number") {
+            if (!Number.isFinite(ps.values[0])) return { status: "ERROR", errorCode: "#NUM!" };
+            pv = ps.values[0];
+          }
+          if (pv !== null && (pv < 0 || pv > 1)) return { status: "ERROR", errorCode: "#NUM!" };
+          if (xv !== null && pv !== null) {
+            pSum = pv;
+            if (xv >= loP.num && xv <= hiVal) matchSum = pv;
+          }
+        } else {
+          for (let i = 0; i < xs.values.length; i++) {
+            const xv = xs.values[i], pv = ps.values[i];
+            if (typeof xv === "number" && !Number.isFinite(xv)) return { status: "ERROR", errorCode: "#NUM!" };
+            if (typeof pv === "number" && (pv < 0 || pv > 1 || !Number.isFinite(pv))) return { status: "ERROR", errorCode: "#NUM!" };
+            if (typeof xv !== "number" || typeof pv !== "number") continue;
+            pSum += pv;
+            if (xv >= loP.num && xv <= hiVal) matchSum += pv;
+          }
+        }
+        if (Math.abs(pSum - 1) > 1e-6) return { status: "ERROR", errorCode: "#NUM!" };
+        return { status: "OK", value: matchSum };
+      }
       const isStrictProb = fn === "LEGACY.PROB" || fn === "PROB_ADD";
       if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isStrictProb && (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg" || (fn === "PROB_ADD" && args[3]?.kind === "empty_arg"))) {
@@ -18375,25 +18472,28 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "DOLLAR":
     case "DOLLAR_ADD":
     case "LEGACY.DOLLAR":
+    case "COM.MICROSOFT.DOLLAR":
     case "USDOLLAR":
     case "USDOLLAR_ADD":
-    case "LEGACY.USDOLLAR": {
+    case "LEGACY.USDOLLAR":
+    case "COM.MICROSOFT.USDOLLAR": {
       const isComFixed = fn === "COM.MICROSOFT.FIXED";
+      const isComFmt = isComFixed || fn === "COM.MICROSOFT.DOLLAR" || fn === "COM.MICROSOFT.USDOLLAR";
       const isFixedFn = fn === "FIXED" || fn === "FIXED_ADD" || fn === "LEGACY.FIXED" || isComFixed;
-      const isAddFmt = fn === "FIXED_ADD" || fn === "DOLLAR_ADD" || fn === "USDOLLAR_ADD" || isComFixed;
+      const isAddFmt = fn === "FIXED_ADD" || fn === "DOLLAR_ADD" || fn === "USDOLLAR_ADD" || isComFmt;
       const maxArgs = isFixedFn ? 3 : 2;
       if (args.length < 1 || args.length > maxArgs) return { status: "ERROR", errorCode: "#VALUE!" };
       if ((fn === "LEGACY.FIXED" || fn === "LEGACY.DOLLAR" || fn === "LEGACY.USDOLLAR" || isAddFmt) && args.some((a) => a.kind === "empty_arg")) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      if (isComFixed) {
+      if (isComFmt) {
         const prep = prepareComStatSinglePass(args, ctx);
         if (!prep.ok) return prep.err;
         const r0 = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
         if (r0.status !== "OK") {
           return r0.status === "UNSUPPORTED"
             ? { status: "UNSUPPORTED", ...(r0.reason ? { reason: r0.reason } : {}) }
-            : { status: "ERROR", errorCode: r0.errorCode ?? "#VALUE!" };
+            : cleanComErr(r0);
         }
         const n0 = toComArithNum(r0.value);
         if (!n0.ok) return { status: "ERROR", errorCode: n0.errorCode };
@@ -18404,7 +18504,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
           if (r1.status !== "OK") {
             return r1.status === "UNSUPPORTED"
               ? { status: "UNSUPPORTED", ...(r1.reason ? { reason: r1.reason } : {}) }
-              : { status: "ERROR", errorCode: r1.errorCode ?? "#VALUE!" };
+              : cleanComErr(r1);
           }
           const n1 = toComArithNum(r1.value);
           if (!n1.ok) return { status: "ERROR", errorCode: n1.errorCode };
@@ -18412,12 +18512,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         }
         if (decimals > 127) return { status: "ERROR", errorCode: "#VALUE!" };
         let noCommas = false;
-        if (args[2]) {
+        if (isFixedFn && args[2]) {
           const r2 = evalComScalarSinglePass(args[2], prep.evalCtx, { allowBoolean: true });
           if (r2.status !== "OK") {
             return r2.status === "UNSUPPORTED"
               ? { status: "UNSUPPORTED", ...(r2.reason ? { reason: r2.reason } : {}) }
-              : { status: "ERROR", errorCode: r2.errorCode ?? "#VALUE!" };
+              : cleanComErr(r2);
           }
           if (typeof r2.value === "boolean") noCommas = r2.value;
           else {
@@ -18434,7 +18534,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         const [intPart, fracPart] = formatDecimalFixedNoSci(absRounded, fracDigits);
         const intFmt = noCommas ? intPart : intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
         const body = fracDigits > 0 ? `${intFmt}.${fracPart}` : intFmt;
-        return { status: "OK", value: isNeg && absRounded !== 0 ? `-${body}` : body };
+        if (isFixedFn) return { status: "OK", value: isNeg && absRounded !== 0 ? `-${body}` : body };
+        return { status: "OK", value: isNeg && absRounded !== 0 ? `($${body})` : `$${body}` };
       }
       if (isAddFmt && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
       // RT142-09: Unwrap 1x1 range & reject multi-cell range with #VALUE! (never UNSUPPORTED) on USDOLLAR_ADD!
@@ -20544,13 +20645,15 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "DSTDEVP":
     case "DSTDEVP_ADD":
     case "LEGACY.DSTDEVP":
+    case "COM.MICROSOFT.DSTDEVP":
     case "DVAR":
     case "DVAR_ADD":
     case "LEGACY.DVAR":
     case "COM.MICROSOFT.DVAR":
     case "DVARP":
     case "DVARP_ADD":
-    case "LEGACY.DVARP": {
+    case "LEGACY.DVARP":
+    case "COM.MICROSOFT.DVARP": {
       const isComDb = fn.startsWith("COM.MICROSOFT.");
       const isLegacyDb = fn.startsWith("LEGACY.");
       const isAddDb = fn.endsWith("_ADD") || isComDb;
@@ -22413,31 +22516,78 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "ODDLPRICE":
     case "ODDLPRICE_ADD":
     case "LEGACY.ODDLPRICE":
+    case "COM.MICROSOFT.ODDLPRICE":
     case "ODDLYIELD":
     case "ODDLYIELD_ADD":
-    case "LEGACY.ODDLYIELD": {
+    case "LEGACY.ODDLYIELD":
+    case "COM.MICROSOFT.ODDLYIELD": {
       if (args.length < 7 || args.length > 8) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (args.slice(0, 7).some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
-      for (const r of evals) {
-        if (r.status !== "OK") return r;
-        // RT41-16: Excel ODDLPRICE/ODDLYIELD reject booleans with #VALUE! (consistent with ODDFPRICE/ODDFYIELD!)
-        if (typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isComOddL = fn === "COM.MICROSOFT.ODDLPRICE" || fn === "COM.MICROSOFT.ODDLYIELD";
+      // RT199-12: Allow omitted trailing optional `basis` (defaults to 0) while rejecting missing required args[0..6]!
+      if (args.slice(0, 7).some((a) => a.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const setD = parseExcelDateArg(evals[0]!.value);
-      const matD = parseExcelDateArg(evals[1]!.value);
-      const lastIntD = parseExcelDateArg(evals[2]!.value);
-      const rate = toArithNum(evals[3]!.value);
-      const fifth = toArithNum(evals[4]!.value); // yld for ODDLPRICE, pr for ODDLYIELD
-      const redemption = toArithNum(evals[5]!.value);
-      const freq = Math.trunc(toArithNum(evals[6]!.value));
-      const basis = evals[7]?.value === null || evals[7]?.value === undefined ? 0 : Math.trunc(toArithNum(evals[7]!.value));
+      let evals: EvalResult[];
+      if (isComOddL) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        evals = [];
+        for (const a of args) {
+          if (a.kind === "empty_arg") {
+            evals.push({ status: "OK", value: null });
+            continue;
+          }
+          const r = evalComScalarSinglePass(a, prep.evalCtx, { allowBoolean: false });
+          if (r.status !== "OK") return r.status === "ERROR" ? cleanComErr(r) : { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) };
+          evals.push(r);
+        }
+      } else {
+        evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
+        for (const r of evals) {
+          if (r.status !== "OK") return r;
+          // RT41-16: Excel ODDLPRICE/ODDLYIELD reject booleans with #VALUE! (consistent with ODDFPRICE/ODDFYIELD!)
+          if (typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
+      // RT199-10: Use parseComExcelDateArg on COM.MICROSOFT.* so overflow numeric string "1e309" returns #NUM! instead of #VALUE!
+      let setD: number, matD: number, lastIntD: number;
+      if (isComOddL) {
+        const d0 = parseComExcelDateArg(evals[0]!.value);
+        if (!d0.ok) return { status: "ERROR", errorCode: d0.errorCode };
+        const d1 = parseComExcelDateArg(evals[1]!.value);
+        if (!d1.ok) return { status: "ERROR", errorCode: d1.errorCode };
+        const d2 = parseComExcelDateArg(evals[2]!.value);
+        if (!d2.ok) return { status: "ERROR", errorCode: d2.errorCode };
+        setD = d0.num; matD = d1.num; lastIntD = d2.num;
+      } else {
+        setD = parseExcelDateArg(evals[0]!.value);
+        matD = parseExcelDateArg(evals[1]!.value);
+        lastIntD = parseExcelDateArg(evals[2]!.value);
+      }
+      const rateP = isComOddL ? toComArithNum(evals[3]!.value) : null;
+      const fifthP = isComOddL ? toComArithNum(evals[4]!.value) : null;
+      const redP = isComOddL ? toComArithNum(evals[5]!.value) : null;
+      const freqP = isComOddL ? toComArithNum(evals[6]!.value) : null;
+      const basisP = isComOddL && evals[7] && evals[7].value !== null ? toComArithNum(evals[7].value) : null;
+      if (isComOddL) {
+        for (const p of [rateP, fifthP, redP, freqP, basisP]) {
+          if (p && !p.ok) return { status: "ERROR", errorCode: p.errorCode };
+        }
+      }
+      const rate = rateP && rateP.ok ? rateP.num : toArithNum(evals[3]!.value);
+      const fifth = fifthP && fifthP.ok ? fifthP.num : toArithNum(evals[4]!.value); // yld for ODDLPRICE, pr for ODDLYIELD
+      const redemption = redP && redP.ok ? redP.num : toArithNum(evals[5]!.value);
+      const freq = Math.trunc(freqP && freqP.ok ? freqP.num : toArithNum(evals[6]!.value));
+      const basis = evals[7]?.value === null || evals[7]?.value === undefined ? 0 : Math.trunc(basisP && basisP.ok ? basisP.num : toArithNum(evals[7]!.value));
       if ([setD, matD, lastIntD, rate, fifth, redemption, freq, basis].some((v) => Number.isNaN(v))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
+      // RT199-11: Reject negative fractional serials (e.g. -0.5) BEFORE Math.trunc!
+      if (setD < 0 || matD < 0 || lastIntD < 0) return { status: "ERROR", errorCode: "#NUM!" };
       const sInt = Math.trunc(setD);
       const mInt = Math.trunc(matD);
       const lInt = Math.trunc(lastIntD);
+      const isOddLPrice = fn === "ODDLPRICE" || fn === "ODDLPRICE_ADD" || fn === "LEGACY.ODDLPRICE" || fn === "COM.MICROSOFT.ODDLPRICE";
       if (
         lInt >= sInt ||
         sInt >= mInt ||
@@ -22446,8 +22596,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         (freq !== 1 && freq !== 2 && freq !== 4) ||
         basis < 0 ||
         basis > 4 ||
-        ((fn === "ODDLPRICE" || fn === "ODDLPRICE_ADD" || fn === "LEGACY.ODDLPRICE") && fifth < 0) ||
-        ((fn === "ODDLYIELD" || fn === "ODDLYIELD_ADD" || fn === "LEGACY.ODDLYIELD") && fifth <= 0)
+        (isOddLPrice && fifth < 0) ||
+        (!isOddLPrice && fifth <= 0)
       ) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
@@ -22458,7 +22608,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (dcFrac === null || aFrac === null || dscFrac === null || dscFrac <= 0) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      if (fn === "ODDLPRICE" || fn === "ODDLPRICE_ADD" || fn === "LEGACY.ODDLPRICE") {
+      if (isOddLPrice) {
         const yld = fifth;
         const out = (redemption + 100 * rate * dcFrac) / (1 + yld * dscFrac) - 100 * rate * aFrac;
         return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
@@ -23123,33 +23273,82 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "ODDFPRICE":
     case "ODDFPRICE_ADD":
     case "LEGACY.ODDFPRICE":
+    case "COM.MICROSOFT.ODDFPRICE":
     case "ODDFYIELD":
     case "ODDFYIELD_ADD":
-    case "LEGACY.ODDFYIELD": {
+    case "LEGACY.ODDFYIELD":
+    case "COM.MICROSOFT.ODDFYIELD": {
       if (args.length < 8 || args.length > 9) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (args.slice(0, 8).some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
-      const evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
-      for (const r of evals) {
-        if (r.status !== "OK") return r;
-        // RT23-22: Excel ODDFPRICE/ODDFYIELD reject booleans with #VALUE!
-        if (typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+      const isComOddF = fn === "COM.MICROSOFT.ODDFPRICE" || fn === "COM.MICROSOFT.ODDFYIELD";
+      // RT199-12: Allow omitted trailing optional `basis` (defaults to 0) while rejecting missing required args[0..7]!
+      if (args.slice(0, 8).some((a) => a.kind === "empty_arg")) {
+        return { status: "ERROR", errorCode: "#VALUE!" };
       }
-      const setD = parseExcelDateArg(evals[0]!.value);
-      const matD = parseExcelDateArg(evals[1]!.value);
-      const issueD = parseExcelDateArg(evals[2]!.value);
-      const firstCoupD = parseExcelDateArg(evals[3]!.value);
-      const rate = toArithNum(evals[4]!.value);
-      const sixth = toArithNum(evals[5]!.value); // yld for ODDFPRICE, pr for ODDFYIELD
-      const redemption = toArithNum(evals[6]!.value);
-      const freq = Math.trunc(toArithNum(evals[7]!.value));
-      const basis = evals[8]?.value === null || evals[8]?.value === undefined ? 0 : Math.trunc(toArithNum(evals[8]!.value));
+      let evals: EvalResult[];
+      if (isComOddF) {
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        evals = [];
+        for (const a of args) {
+          if (a.kind === "empty_arg") {
+            evals.push({ status: "OK", value: null });
+            continue;
+          }
+          const r = evalComScalarSinglePass(a, prep.evalCtx, { allowBoolean: false });
+          if (r.status !== "OK") return r.status === "ERROR" ? cleanComErr(r) : { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) };
+          evals.push(r);
+        }
+      } else {
+        evals = args.map((a) => (a.kind === "empty_arg" ? { status: "OK" as const, value: null } : evaluateAst(a, ctx)));
+        for (const r of evals) {
+          if (r.status !== "OK") return r;
+          // RT23-22: Excel ODDFPRICE/ODDFYIELD reject booleans with #VALUE!
+          if (typeof r.value === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
+      // RT199-10: Use parseComExcelDateArg on COM.MICROSOFT.* so overflow numeric string "1e309" returns #NUM! instead of #VALUE!
+      let setD: number, matD: number, issueD: number, firstCoupD: number;
+      if (isComOddF) {
+        const d0 = parseComExcelDateArg(evals[0]!.value);
+        if (!d0.ok) return { status: "ERROR", errorCode: d0.errorCode };
+        const d1 = parseComExcelDateArg(evals[1]!.value);
+        if (!d1.ok) return { status: "ERROR", errorCode: d1.errorCode };
+        const d2 = parseComExcelDateArg(evals[2]!.value);
+        if (!d2.ok) return { status: "ERROR", errorCode: d2.errorCode };
+        const d3 = parseComExcelDateArg(evals[3]!.value);
+        if (!d3.ok) return { status: "ERROR", errorCode: d3.errorCode };
+        setD = d0.num; matD = d1.num; issueD = d2.num; firstCoupD = d3.num;
+      } else {
+        setD = parseExcelDateArg(evals[0]!.value);
+        matD = parseExcelDateArg(evals[1]!.value);
+        issueD = parseExcelDateArg(evals[2]!.value);
+        firstCoupD = parseExcelDateArg(evals[3]!.value);
+      }
+      const rateP = isComOddF ? toComArithNum(evals[4]!.value) : null;
+      const sixthP = isComOddF ? toComArithNum(evals[5]!.value) : null;
+      const redP = isComOddF ? toComArithNum(evals[6]!.value) : null;
+      const freqP = isComOddF ? toComArithNum(evals[7]!.value) : null;
+      const basisP = isComOddF && evals[8] && evals[8].value !== null ? toComArithNum(evals[8].value) : null;
+      if (isComOddF) {
+        for (const p of [rateP, sixthP, redP, freqP, basisP]) {
+          if (p && !p.ok) return { status: "ERROR", errorCode: p.errorCode };
+        }
+      }
+      const rate = rateP && rateP.ok ? rateP.num : toArithNum(evals[4]!.value);
+      const sixth = sixthP && sixthP.ok ? sixthP.num : toArithNum(evals[5]!.value); // yld for ODDFPRICE, pr for ODDFYIELD
+      const redemption = redP && redP.ok ? redP.num : toArithNum(evals[6]!.value);
+      const freq = Math.trunc(freqP && freqP.ok ? freqP.num : toArithNum(evals[7]!.value));
+      const basis = evals[8]?.value === null || evals[8]?.value === undefined ? 0 : Math.trunc(basisP && basisP.ok ? basisP.num : toArithNum(evals[8]!.value));
       if ([setD, matD, issueD, firstCoupD, rate, sixth, redemption, freq, basis].some((v) => Number.isNaN(v))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }
+      // RT199-11: Reject negative fractional serials (e.g. -0.5) BEFORE Math.trunc!
+      if (setD < 0 || matD < 0 || issueD < 0 || firstCoupD < 0) return { status: "ERROR", errorCode: "#NUM!" };
       const sInt = Math.trunc(setD);
       const mInt = Math.trunc(matD);
       const iInt = Math.trunc(issueD);
       const fcInt = Math.trunc(firstCoupD);
+      const isOddFPrice = fn === "ODDFPRICE" || fn === "ODDFPRICE_ADD" || fn === "LEGACY.ODDFPRICE" || fn === "COM.MICROSOFT.ODDFPRICE";
       if (
         iInt > sInt ||
         sInt >= fcInt ||
@@ -23159,12 +23358,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
         (freq !== 1 && freq !== 2 && freq !== 4) ||
         basis < 0 ||
         basis > 4 ||
-        ((fn === "ODDFPRICE" || fn === "ODDFPRICE_ADD" || fn === "LEGACY.ODDFPRICE") && sixth < 0) ||
-        ((fn === "ODDFYIELD" || fn === "ODDFYIELD_ADD" || fn === "LEGACY.ODDFYIELD") && sixth <= 0)
+        (isOddFPrice && sixth < 0) ||
+        (!isOddFPrice && sixth <= 0)
       ) {
         return { status: "ERROR", errorCode: "#NUM!" };
       }
-      if (fn === "ODDFPRICE" || fn === "ODDFPRICE_ADD" || fn === "LEGACY.ODDFPRICE") {
+      if (isOddFPrice) {
         const out = computeOddFirstBondPrice(sInt, mInt, iInt, fcInt, rate, sixth, redemption, freq, basis);
         return out !== null && Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
       }
@@ -34034,6 +34233,8 @@ function parseExcelDateArg(v: EvalScalar | undefined): number {
       const yy = Number(m[1]);
       const mm = Number(m[2]);
       const dd = Number(m[3]);
+      // RT199-10: Preserve Excel's 1900 leap-year phantom date "1900-02-29" -> serial 60!
+      if (yy === 1900 && mm === 2 && dd === 29) return 60;
       const dt = new Date(Date.UTC(yy, mm - 1, dd));
       if (dt.getUTCFullYear() === yy && dt.getUTCMonth() + 1 === mm && dt.getUTCDate() === dd) {
         const rawDays = Math.round((dt.getTime() - Date.UTC(1899, 11, 30)) / 86_400_000);
@@ -34046,6 +34247,19 @@ function parseExcelDateArg(v: EvalScalar | undefined): number {
     if (dtSerial !== null) return dtSerial;
   }
   return toArithNum(v);
+}
+
+function parseComExcelDateArg(v: EvalScalar | undefined): { ok: true; num: number } | { ok: false; errorCode: string } {
+  if (typeof v === "string") {
+    const m = /^\s*(\d{4})-(\d{2})-(\d{2})\s*$/.exec(v);
+    if (m) {
+      const d = parseExcelDateArg(v);
+      return Number.isNaN(d) ? { ok: false, errorCode: "#VALUE!" } : { ok: true, num: d };
+    }
+    const dtSerial = parseExcelDateTimeValueString(v);
+    if (dtSerial !== null) return { ok: true, num: dtSerial };
+  }
+  return toComArithNum(v);
 }
 
 export function evaluateFormula(formula: string, ctx: EvalContext): EvalResult {

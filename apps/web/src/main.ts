@@ -467,6 +467,9 @@ import {
   runDistrictEnergyAuditFromXlsx,
   runDistrictEnergyAuditFromPdf,
   formatDistrictEnergyAuditMarkdown,
+  runEvChargingInfraAuditFromXlsx,
+  runEvChargingInfraAuditFromPdf,
+  formatEvChargingInfraAuditMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -777,6 +780,7 @@ import {
   type ColdStorageAuditReport,
   type RngBiogasAuditReport,
   type DistrictEnergyAuditReport,
+  type EvChargingAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -977,6 +981,7 @@ import {
   exportColdStorageInfraAuditXlsx,
   exportRngBiogasAuditXlsx,
   exportDistrictEnergyAuditXlsx,
+  exportEvChargingInfraAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1266,6 +1271,7 @@ interface StudioState {
   coldStorageReport: ColdStorageAuditReport | null;
   rngReport: RngBiogasAuditReport | null;
   districtReport: DistrictEnergyAuditReport | null;
+  evChargeReport: EvChargingAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1498,6 +1504,7 @@ const state: StudioState = {
   coldStorageReport: null,
   rngReport: null,
   districtReport: null,
+  evChargeReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2343,6 +2350,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetRngCopyState();
   state.districtReport = null;
   resetDistrictCopyState();
+  state.evChargeReport = null;
+  resetEvChargeCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2653,6 +2662,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetRngCopyState();
   state.districtReport = null;
   resetDistrictCopyState();
+  state.evChargeReport = null;
+  resetEvChargeCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3242,6 +3253,12 @@ function recomputeReportAndRender(): void {
     else {
       state.districtReport = null;
       resetDistrictCopyState();
+    }
+    const evChargePanelSolo = document.getElementById("evcharge-panel");
+    if (evChargePanelSolo && !evChargePanelSolo.classList.contains("hidden")) recomputeAndRenderEvChargePanel();
+    else {
+      state.evChargeReport = null;
+      resetEvChargeCopyState();
     }
     return;
   }
@@ -4493,6 +4510,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.districtReport = null;
     resetDistrictCopyState();
+  }
+  const evChargePanel = document.getElementById("evcharge-panel");
+  if (evChargePanel && !evChargePanel.classList.contains("hidden")) {
+    recomputeAndRenderEvChargePanel();
+  } else {
+    state.evChargeReport = null;
+    resetEvChargeCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5808,6 +5832,8 @@ function resetByodSessionState(): void {
   resetRngCopyState();
   state.districtReport = null;
   resetDistrictCopyState();
+  state.evChargeReport = null;
+  resetEvChargeCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6864,6 +6890,7 @@ function wireEvents(): void {
       closeColdStoragePanel();
       closeRngPanel();
       closeDistrictPanel();
+      closeEvChargePanel();
       return;
     }
 
@@ -7597,6 +7624,7 @@ function wireEvents(): void {
   wireColdStoragePanelEvents();
   wireRngPanelEvents();
   wireDistrictPanelEvents();
+  wireEvChargePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7853,6 +7881,8 @@ function resetAllEngineReportState(): void {
   resetRngCopyState();
   state.districtReport = null;
   resetDistrictCopyState();
+  state.evChargeReport = null;
+  resetEvChargeCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -10612,6 +10642,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (districtGrid) clearChildren(districtGrid);
   const districtTbody = document.getElementById("district-checks-tbody");
   if (districtTbody) clearChildren(districtTbody);
+  document.getElementById("evcharge-panel")?.classList.add("hidden");
+  document.getElementById("open-evcharge-btn")?.setAttribute("aria-expanded", "false");
+  state.evChargeReport = null;
+  const evSummary = document.getElementById("evcharge-summary");
+  if (evSummary) evSummary.textContent = "";
+  const evExpBtn = document.getElementById("evcharge-export-xlsx-btn") as HTMLButtonElement | null;
+  if (evExpBtn) evExpBtn.disabled = true;
+  const evCopyBtn = document.getElementById("evcharge-copy-md-btn") as HTMLButtonElement | null;
+  resetEvChargeCopyState();
+  if (evCopyBtn) evCopyBtn.disabled = true;
+  const evGrid = document.getElementById("evcharge-summary-grid");
+  if (evGrid) clearChildren(evGrid);
+  const evTbody = document.getElementById("evcharge-checks-tbody");
+  if (evTbody) clearChildren(evTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -56667,6 +56711,266 @@ function wireDistrictPanelEvents(): void {
       if (gen === districtCopyGen) {
         copyMdBtn.textContent = "Copy District Memo";
         showErrorBanner("Clipboard write blocked by browser — download District Energy .xlsx instead.");
+      }
+    }
+  });
+}
+
+let evChargeCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let evChargeCopyGen = 0;
+
+function resetEvChargeCopyState(): void {
+  evChargeCopyGen++;
+  if (evChargeCopyTimer) {
+    clearTimeout(evChargeCopyTimer);
+    evChargeCopyTimer = null;
+  }
+  const btn = document.getElementById("evcharge-copy-md-btn");
+  if (btn) btn.textContent = "Copy EV Memo";
+}
+
+function closeEvChargePanel(): void {
+  const panel = document.getElementById("evcharge-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-evcharge-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetEvChargeCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderEvChargePanel(): void {
+  const summaryEl = document.getElementById("evcharge-summary");
+  const gridEl = document.getElementById("evcharge-summary-grid");
+  const tbody = document.getElementById("evcharge-checks-tbody");
+  const exportBtn = document.getElementById("evcharge-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("evcharge-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetEvChargeCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF EV DC Fast-Charging / Fleet-Depot / NEVI model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.evChargeReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runEvChargingInfraAuditFromXlsx(state.xlsxModel, opts)
+    : runEvChargingInfraAuditFromPdf(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runEvChargingInfraAuditFromPdf(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.evChargeReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No EV DC fast-charging / NEVI infrastructure schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = (report.currency || "USD").toUpperCase();
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : ccy === "PLN" ? "zł" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number, d = 1) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(d)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `EV Charging ${m.evScore}/100 (${m.evGrade}) · ${report.overallStatus} · Uptime ${fp(m.networkUptimePct)} · Util ${fp(m.utilizationPct)} · GM ${fp(m.chargingGrossMarginPct)} · LTC ${fp(m.ltcPct)} · DSCR ${fx(m.dscr)} · ${report.passCount} Pass · ${report.watchCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: EvChargingAuditReport["checks"]): "PASS" | "WATCH" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WATCH") ? "WATCH" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WATCH" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WATCH" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => (c.category === "Model Integrity" || c.category === "Data Integrity") && c.status !== "PASS");
+  const cPhys = report.checks.filter((c) => c.category === "DCFC Physics & NEVI Uptime" || c.category === "Tariff Spread & Revenue");
+  const cCap = report.checks.filter((c) => c.category === "Operating Margin & CFADS" || c.category === "CapEx, NEVI Grants & Leverage");
+  const cDebt = report.checks.filter((c) => c.category === "Debt Service Coverage" || c.category === "Site Lease & Fleet Tenor");
+  const cCp = report.checks.filter((c) => c.category === "Site-Host & Fleet Credit");
+
+  if (cErr.length > 0) {
+    const errFail = cErr.some((c) => c.status === "FAIL");
+    addCard("Formula & Bounds Integrity Gate", errFail ? "FAIL" : "WATCH", [
+      `${cErr.length} integrity check${cErr.length === 1 ? "" : "s"} flagged on EV charging sheets`,
+      errFail ? "EV infrastructure closing blocked" : "Stale cached formula cells detected — recalculate workbook",
+    ]);
+  }
+  addCard("DCFC Physics, NEVI Uptime & Spread", cardSt(cPhys), [
+    `Stalls: ${m.activeStalls !== undefined ? Math.round(m.activeStalls).toLocaleString("en-US") : "—"} · Uptime: ${fp(m.networkUptimePct)} · Util: ${fp(m.utilizationPct)}`,
+    `Rev: ${fm(m.totalRevenue)} · GM: ${fp(m.chargingGrossMarginPct)} (${fm(m.grossMarginPerKwh)}/kWh)`,
+  ]);
+  addCard("EBITDA/CFADS, NEVI CapEx & LTC", cardSt(cCap), [
+    `EBITDA: ${fm(m.ebitda)} (${fp(m.ebitdaMarginPct)}) · CFADS: ${fm(m.cfads)}`,
+    `Net CapEx: ${fm(m.netProjectCapex)} (${fm(m.netCapexPerStall)}/stall) · LTC: ${fp(m.ltcPct)}`,
+  ]);
+  addCard("DSCR/LLCR, DSRA & Lease Tail", cardSt(cDebt), [
+    `DSCR: ${fx(m.dscr)} · LLCR: ${fx(m.llcr)} · DSRA: ${m.dsraMonths !== undefined ? `${m.dsraMonths.toFixed(1)} mos` : "—"}`,
+    `Lease: ${m.siteLeaseTenorYrs !== undefined ? `${m.siteLeaseTenorYrs.toFixed(1)}y` : "—"} vs Debt ${m.debtTenorYrs !== undefined ? `${m.debtTenorYrs.toFixed(1)}y` : "—"} · WALT: ${m.fleetContractWaltYrs !== undefined ? `${m.fleetContractWaltYrs.toFixed(1)}y` : "—"}`,
+  ]);
+  if (cCp.length > 0 || report.counterparties.length > 0) {
+    addCard("Site-Host & Fleet Credit Mix", cardSt(cCp), [
+      `Partners: ${report.counterparties.length} · IG Mix: ${fp(m.igCounterpartySharePct)}`,
+      `Top Partner: ${fp(m.maxCounterpartySharePct)}${m.maxCounterpartyName ? ` (${cleanUiText(m.maxCounterpartyName)})` : ""}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WATCH", warnLines);
+  }
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.expected ?? "—")));
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.actual ?? "—")));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(`${r.sheet}!${r.address}`)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WATCH" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireEvChargePanelEvents(): void {
+  const openBtn = document.getElementById("open-evcharge-btn");
+  const closeBtn = document.getElementById("close-evcharge-btn");
+  const panel = document.getElementById("evcharge-panel");
+  const exportXlsxBtn = document.getElementById("evcharge-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("evcharge-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderEvChargePanel();
+    } else {
+      closeEvChargePanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeEvChargePanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.evChargeReport) recomputeAndRenderEvChargePanel();
+    if (!state.evChargeReport || state.evChargeReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportEvChargingInfraAuditXlsx(state.evChargeReport, state.engagement);
+      const base =
+        state.evChargeReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "ev_charging";
+      triggerDownload(bytes, `${base}_EV_Charging_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`EV Charging .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.evChargeReport) recomputeAndRenderEvChargePanel();
+    if (!state.evChargeReport || state.evChargeReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++evChargeCopyGen;
+    if (evChargeCopyTimer) {
+      clearTimeout(evChargeCopyTimer);
+      evChargeCopyTimer = null;
+    }
+    const md = formatEvChargingInfraAuditMarkdown(state.evChargeReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy EV Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== evChargeCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied EV Memo ✓";
+      if (evChargeCopyTimer) clearTimeout(evChargeCopyTimer);
+      evChargeCopyTimer = setTimeout(() => {
+        if (gen !== evChargeCopyGen) return;
+        copyMdBtn.textContent = "Copy EV Memo";
+        evChargeCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === evChargeCopyGen) {
+        copyMdBtn.textContent = "Copy EV Memo";
+        showErrorBanner("Clipboard write blocked by browser — download EV Charging .xlsx instead.");
       }
     }
   });
