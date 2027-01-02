@@ -200,4 +200,5 @@ export * from "./wasteToEnergyEngine.ts";
 export * from "./leoSpaceInfraEngine.ts";
 export * from "./pumpedHydroLdesEngine.ts";
 export * from "./marinePortTerminalEngine.ts";
+export * from "./airportInfraConcessionEngine.ts";
 export * from "./dealRoom.ts";

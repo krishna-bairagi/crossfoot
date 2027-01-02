@@ -1441,13 +1441,15 @@ function evalComScalarSinglePass(
   const r = evaluateAst(node, { ...evalCtx, _arrayContext: true });
   if (r.status !== "OK") return r;
   if (r.refNode && isRef3d(r.refNode, evalCtx.currentSheet)) return { status: "ERROR", errorCode: "#VALUE!" };
+  if (r.matrix && (r.matrix.length !== 1 || (r.matrix[0]?.length ?? 0) !== 1)) {
+    return { status: "ERROR", errorCode: "#VALUE!" };
+  }
   if (r.matrixErrors) {
     const fe = Object.values(r.matrixErrors)[0];
     if (fe) return { status: "ERROR", errorCode: fe };
   }
   if (r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
   if (r.matrix) {
-    if (r.matrix.length !== 1 || (r.matrix[0]?.length ?? 0) !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
     const v = r.matrix[0]![0]!;
     if (!allowBool && typeof v === "boolean") return { status: "ERROR", errorCode: "#VALUE!" };
     return { status: "OK", value: v };
@@ -1815,6 +1817,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COM.MICROSOFT.UPPER", "COM.MICROSOFT.LOWER", "COM.MICROSOFT.PROPER", "COM.MICROSOFT.CLEAN", "COM.MICROSOFT.CHAR", "COM.MICROSOFT.CODE", "COM.MICROSOFT.LEFT", "COM.MICROSOFT.RIGHT",
     "COM.MICROSOFT.VALUE", "COM.MICROSOFT.FIXED", "COM.MICROSOFT.T", "COM.MICROSOFT.N",
     "COM.MICROSOFT.NOT",
+    "COM.MICROSOFT.IMTANH", "COM.MICROSOFT.IMCOTH", "COM.MICROSOFT.IMASIN", "COM.MICROSOFT.IMACOS",
+    "COM.MICROSOFT.IMATAN", "COM.MICROSOFT.IMASINH", "COM.MICROSOFT.IMACOSH", "COM.MICROSOFT.IMATANH",
     "LEGACY.IMEXP", "LEGACY.IMLN", "LEGACY.IMLOG10", "LEGACY.IMLOG2", "LEGACY.IMSQRT", "LEGACY.IMSIN", "LEGACY.IMCOS", "LEGACY.IMTAN", "LEGACY.IMSINH", "LEGACY.IMCOSH",
     "LEGACY.IMCSC", "LEGACY.IMSEC", "LEGACY.IMCOT", "LEGACY.IMCSCH", "LEGACY.IMSECH", "LEGACY.IMTANH", "LEGACY.IMCOTH", "LEGACY.IMASIN", "LEGACY.IMACOS", "LEGACY.IMATAN",
     "LEGACY.IMASINH", "LEGACY.IMACOSH", "LEGACY.IMATANH", "LEGACY.IMLOG", "LEGACY.HEX2BIN",
@@ -27332,10 +27336,56 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "CEILING.XCL":
     case "CEILING.XCL_ADD":
     case "LEGACY.CEILING.XCL":
+    case "COM.MICROSOFT.CEILING.XCL":
     case "FLOOR.XCL":
     case "FLOOR.XCL_ADD":
-    case "LEGACY.FLOOR.XCL": {
+    case "LEGACY.FLOOR.XCL":
+    case "COM.MICROSOFT.FLOOR.XCL": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "COM.MICROSOFT.CEILING.XCL" || fn === "COM.MICROSOFT.FLOOR.XCL") {
+        if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const nR = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (nR.status !== "OK") return nR.status === "ERROR" ? cleanComErr(nR) : { status: "UNSUPPORTED", ...(nR.reason ? { reason: nR.reason } : {}) };
+        const sR = evalComScalarSinglePass(args[1]!, prep.evalCtx, { allowBoolean: false });
+        if (sR.status !== "OK") return sR.status === "ERROR" ? cleanComErr(sR) : { status: "UNSUPPORTED", ...(sR.reason ? { reason: sR.reason } : {}) };
+        const nP = toComArithNum(nR.value);
+        if (!nP.ok) return { status: "ERROR", errorCode: nP.errorCode };
+        const sP = toComArithNum(sR.value);
+        if (!sP.ok) return { status: "ERROR", errorCode: sP.errorCode };
+        const num = nP.num;
+        const sig = sP.num;
+        const isFloorCom = fn === "COM.MICROSOFT.FLOOR.XCL";
+        if (num === 0) return { status: "OK", value: 0 };
+        if (sig === 0) return isFloorCom ? { status: "ERROR", errorCode: "#DIV/0!" } : { status: "OK", value: 0 };
+        if (num > 0 && sig < 0) return { status: "ERROR", errorCode: "#NUM!" };
+        const isDyadic = Math.abs(sig) > 0 && Number.isInteger(Math.log2(Math.abs(sig)));
+        const q = num / sig;
+        if (!Number.isFinite(q)) {
+          if (isDyadic && Math.abs(sig) < 1 && Math.abs(num) >= 9007199254740992) {
+            return { status: "OK", value: num === 0 ? 0 : num };
+          }
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const eps =
+          Number.isInteger(sig) || isDyadic || Math.abs(q) >= 1e13
+            ? 0
+            : Math.min(1e-9, 4 * Number.EPSILON * Math.max(1, Math.abs(q)));
+        const rounded = !isFloorCom
+          ? num >= 0
+            ? Math.ceil(q - eps) * sig
+            : sig > 0
+              ? -Math.floor(-q + eps) * sig
+              : Math.ceil(q - eps) * sig
+          : num >= 0
+            ? Math.floor(q + eps) * sig
+            : sig > 0
+              ? -Math.ceil(-q - eps) * sig
+              : Math.floor(q + eps) * sig;
+        if (!Number.isFinite(rounded)) return { status: "ERROR", errorCode: "#NUM!" };
+        return { status: "OK", value: rounded === 0 ? 0 : rounded };
+      }
       const isAddXcl = fn === "CEILING.XCL_ADD" || fn === "FLOOR.XCL_ADD";
       const isLegXcl = fn.startsWith("LEGACY.") || isAddXcl;
       const isFloorXcl = fn === "FLOOR.XCL" || fn === "FLOOR.XCL_ADD" || fn === "LEGACY.FLOOR.XCL";
@@ -27374,10 +27424,19 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       if (num === 0) return { status: "OK", value: 0 };
       if (sig === 0) return isFloorXcl ? { status: "ERROR", errorCode: "#DIV/0!" } : { status: "OK", value: 0 };
       if (num > 0 && sig < 0) return { status: "ERROR", errorCode: "#NUM!" };
+      const isDyadicXcl = Math.abs(sig) > 0 && Number.isInteger(Math.log2(Math.abs(sig)));
       const q = num / sig;
-      if (!Number.isFinite(q)) return { status: "ERROR", errorCode: "#NUM!" };
-      // RT99-19: Only apply decimal-division epsilon when sig is non-integer (e.g. 0.6/0.2), so integer sigs like (-5+1e-15, 5) round strictly to 0!
-      const eps = Number.isInteger(sig) ? 0 : 4 * Number.EPSILON * Math.max(1, Math.abs(q));
+      if (!Number.isFinite(q)) {
+        if (isDyadicXcl && Math.abs(sig) < 1 && Math.abs(num) >= 9007199254740992) {
+          return { status: "OK", value: num === 0 ? 0 : num };
+        }
+        return { status: "ERROR", errorCode: "#NUM!" };
+      }
+      // RT99-19 + RT204-02: Zero epsilon for integer/dyadic sig or large |q| >= 1e13 so CEILING >= num and FLOOR <= num ALWAYS hold!
+      const eps =
+        Number.isInteger(sig) || isDyadicXcl || Math.abs(q) >= 1e13
+          ? 0
+          : Math.min(1e-9, 4 * Number.EPSILON * Math.max(1, Math.abs(q)));
       const rounded =
         isCeilXcl
           ? num >= 0
@@ -27441,28 +27500,46 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "IMTANH":
     case "IMTANH_ADD":
     case "LEGACY.IMTANH":
+    case "COM.MICROSOFT.IMTANH":
     case "IMCOTH":
     case "IMCOTH_ADD":
     case "LEGACY.IMCOTH":
+    case "COM.MICROSOFT.IMCOTH":
     case "IMASIN":
     case "IMASIN_ADD":
     case "LEGACY.IMASIN":
+    case "COM.MICROSOFT.IMASIN":
     case "IMACOS":
     case "IMACOS_ADD":
     case "LEGACY.IMACOS":
+    case "COM.MICROSOFT.IMACOS":
     case "IMATAN":
     case "IMATAN_ADD":
     case "LEGACY.IMATAN":
+    case "COM.MICROSOFT.IMATAN":
     case "IMASINH":
     case "IMASINH_ADD":
     case "LEGACY.IMASINH":
+    case "COM.MICROSOFT.IMASINH":
     case "IMACOSH":
     case "IMACOSH_ADD":
     case "LEGACY.IMACOSH":
+    case "COM.MICROSOFT.IMACOSH":
     case "IMATANH":
     case "IMATANH_ADD":
-    case "LEGACY.IMATANH": {
+    case "LEGACY.IMATANH":
+    case "COM.MICROSOFT.IMATANH": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("COM.MICROSOFT.")) {
+        if (args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const r0 = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (r0.status !== "OK") return r0.status === "ERROR" ? cleanComErr(r0) : { status: "UNSUPPORTED", ...(r0.reason ? { reason: r0.reason } : {}) };
+        const z = parseExcelComplex(r0.value);
+        if (!z.ok) return { status: "ERROR", errorCode: z.errorCode };
+        return evaluateExtendedComplexUnary(fn.slice("COM.MICROSOFT.".length), z.re, z.im, z.suffix ?? "i");
+      }
       if (fn.startsWith("LEGACY.") && (args[0]!.kind === "empty_arg" || (args[1] && args[1].kind === "empty_arg"))) {
         return { status: "ERROR", errorCode: "#VALUE!" };
       }

@@ -335,6 +335,7 @@ import {
   type LeoSpaceAuditReport,
   type PumpedHydroAuditReport,
   type MarinePortAuditReport,
+  type AirportAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -31640,5 +31641,139 @@ export function exportMarinePortTerminalAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Marine_Port", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Port_Liners", rows: linerRows },
+  ]);
+}
+
+/**
+ * v21.7.0: Export Institutional Commercial Airport & Passenger-Terminal PPP Concession Audit Workbook!
+ * Two-tab binary `.xlsx` (`_Crossfoot_Airport_Infra` + `_Crossfoot_Airport_Airlines`) with live `=COUNTA`/`=COUNTIF`/`=IF`/`=SUM` formulas.
+ */
+export function exportAirportInfraConcessionAuditXlsx(
+  report: AirportAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Commercial Airport & Terminal PPP Concession Audit", safeText(`v${report.engineVersion}`)],
+    ["Airport / Terminal Concession", safeText(engagement?.clientName || report.sourceName)],
+    ["Hub Type / Period / Currency", safeText(`${m.hubType ?? "UNKNOWN"} · ${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Aviation Infrastructure & Airport PPP Project Finance"}`)],
+    ["Airport Integrity Score / Verdict", `${m.airportScore}/100 (${m.airportGrade}) · ${report.overallStatus}`],
+    ["Capacity (PAX) / Traffic (PAX) / Util (%) / O&D (%) / Non-Aero (%)", decCell(m.designCapacityPax), decCell(m.annualPassengers), pctCell(m.terminalUtilizationPct), pctCell(m.odTrafficSharePct), pctCell(m.nonAeroSharePct)],
+    ["Total Revenue / EBITDA / CFADS / Total CapEx / Senior Debt / LTC (%)", moneyCell(m.totalRevenue), moneyCell(m.ebitda), moneyCell(m.cfads), moneyCell(m.totalProjectCapex), moneyCell(m.seniorDebt), pctCell(m.ltcPct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 14; // 8 meta + 12 summary + 1 check header + 1 = row 22
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Audit Summary Metrics (Live Excel Formulas)", "Value"],
+    ["Total Checks Executed", hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length, styleIdx: 8 } : 0],
+    ["Checks Passed (PASS)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")`, value: report.passCount, styleIdx: 8 } : 0],
+    ["Checks Watch (WATCH)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")`, value: report.watchCount, styleIdx: 8 } : 0],
+    ["Checks Failed (FAIL)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : 0],
+    ["Overall Verdict", hasChecks && report.overallStatus !== "INCOMPLETE" ? { formula: `=IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS"))`, value: report.overallStatus } : report.overallStatus],
+    ["Project DSCR (x)", decCell(m.dscr)],
+    ["Project LLCR (x)", decCell(m.llcr)],
+    ["DSRA Runway (months)", decCell(m.dsraMonths)],
+    ["Airline AULA WALT (yrs)", decCell(m.aulaWaltYrs)],
+    ["IG Carrier Mix (%)", pctCell(m.igCarrierSharePct)],
+    [],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = [
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...report.checks.map((ch) => [
+      safeText(ch.id),
+      safeText(ch.category),
+      safeText(ch.title),
+      safeText(ch.expected ?? "—"),
+      safeText(ch.actual ?? "—"),
+      ch.status,
+      safeText(ch.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(ch.detail),
+    ]),
+  ];
+
+  const carrierRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Commercial Airport Signatory Airline & Carrier Schedule", safeText(`v${report.engineVersion}`)],
+    ["Signatory Airline / Carrier", "Normalized Airline Group", "Credit Rating", "Investment Grade", "Enplaned PAX", `Annual Revenue (${ccy})`, "Share (%)"],
+  ];
+  if (report.carriers.length > 0) {
+    const firstRow = 3;
+    let sumPax = 0;
+    let hasPax = false;
+    let sumRev = 0;
+    let hasRev = false;
+    let sumSh = 0;
+    let hasSh = false;
+    for (const row of report.carriers) {
+      if (row.enplanedPax !== undefined && Number.isFinite(row.enplanedPax)) { sumPax += row.enplanedPax; hasPax = true; }
+      if (row.annualRevenue !== undefined && Number.isFinite(row.annualRevenue)) { sumRev += isZeroDec ? Math.round(row.annualRevenue) : row.annualRevenue; hasRev = true; }
+      if (row.sharePct !== undefined && Number.isFinite(row.sharePct)) { sumSh += row.sharePct; hasSh = true; }
+      carrierRows.push([
+        safeText(row.carrier) || "—",
+        safeText(row.carrierGroup) || "—",
+        safeText(row.creditRating ?? "—"),
+        row.isInvestmentGrade === true ? "Yes" : row.isInvestmentGrade === false && row.creditRating !== "NR" ? "No" : "Unrated",
+        decCell(row.enplanedPax),
+        moneyCell(row.annualRevenue),
+        pctCell(row.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.carriers.length - 1;
+    carrierRows.push([
+      "Total Scheduled Signatory Airlines",
+      "—",
+      "—",
+      "—",
+      hasPax ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumPax, styleIdx: decStyleIdx } : "—",
+      hasRev ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumRev, styleIdx: moneyStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    carrierRows.push([
+      "Consolidated Airport Passenger Traffic Pool (No Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.annualPassengers),
+      moneyCell(m.totalRevenue),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Airport_Infra", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Airport_Airlines", rows: carrierRows },
   ]);
 }
