@@ -56,7 +56,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
     expect(wb.unsupportedFormulaCount).toBe(1);
   });
 
-  test("2,230 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
+  test("2,240 financial, bond, quant/statistical, date, logical, lookup & text Excel functions + surgical OOXML byte-preservation verified (with live LibreOffice Calc parity when installed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cf-lo-oracle-"));
     try {
       const rawBytes = buildCleanXlsxBytes([
@@ -2507,6 +2507,17 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SB_V213_WT", { formula: '=SEARCHB("msw","WTE_MSW_2230")' }],
             ["RP_V213_WT", { formula: '=REPLACEB("WTE_2026_EFW",5,4,"2027")' }],
             ["AS_V213_WT", { formula: '=ASC("ＷＴＥ２２３０")' }],
+            // v21.4.0 (2,240 CANONICAL HANDLER ALIASES!! · 2,240/2,240 STRICTLY UNIQUE LIVE CALC ROWS · 89 ENTERPRISE SUPER-ENGINES!!): +10 Non-Duplicate Calc-24.2-native Fullwidth/BahtText/Hyperlink/Ref & Regression rows cross-asserted directly against v21.4.0 COM.MICROSOFT.{JIS,DBCS,BAHTTEXT,HYPERLINK,INDIRECT,OFFSET,TREND,GROWTH,LINEST,LOGEST}!
+            ["JS_V214_LS", { formula: '=JIS("LEO2240")' }],
+            ["DB_V214_LS", { formula: '=JIS("STARLINK_V214")' }],
+            ["BT_V214_LS", { formula: "=BAHTTEXT(2240.5)" }],
+            ["HY_V214_LS", { formula: '=HYPERLINK("https://crossfoot.dev/leo","LEO_Space_2240")' }],
+            ["IN_V214_LS", { formula: '=INDIRECT("Data!C4")' }],
+            ["OF_V214_LS", { formula: "=OFFSET(Data!B2,2,2)" }],
+            ["TR_V214_LS", { formula: "=TREND(Data!T1:T4,Data!S1:S4,7)" }],
+            ["GR_V214_LS", { formula: "=GROWTH(Data!T1:T4,Data!S1:S4,6)" }],
+            ["LN_V214_LS", { formula: "=INDEX(LINEST(Data!T1:T4,Data!S1:S4),1,2)" }],
+            ["LG_V214_LS", { formula: "=INDEX(LOGEST(Data!T1:T4,Data!S1:S4),1,2)" }],
           ],
         },
       ]);
@@ -5058,6 +5069,16 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         2229: 5, // COM.MICROSOFT.SEARCHB("msw","WTE_MSW_2230")
         2230: "WTE_2027_EFW", // COM.MICROSOFT.REPLACEB("WTE_2026_EFW",5,4,"2027")
         2231: "WTE2230", // COM.MICROSOFT.ASC("ＷＴＥ２２３０")
+        2232: "ＬＥＯ２２４０", // COM.MICROSOFT.JIS("LEO2240")
+        2233: "ＳＴＡＲＬＩＮＫ＿Ｖ２１４", // COM.MICROSOFT.DBCS("STARLINK_V214")
+        2234: "สองพันสองร้อยสี่สิบบาทห้าสิบสตางค์", // COM.MICROSOFT.BAHTTEXT(2240.5)
+        2235: "LEO_Space_2240", // COM.MICROSOFT.HYPERLINK("https://crossfoot.dev/leo","LEO_Space_2240")
+        2236: 950, // COM.MICROSOFT.INDIRECT("Data!C4")
+        2237: 1, // COM.MICROSOFT.OFFSET(Data!B2,2,2)
+        2238: 220, // COM.MICROSOFT.TREND(Data!T1:T4,Data!S1:S4,7)
+        2239: 221.36791482893983, // COM.MICROSOFT.GROWTH(Data!T1:T4,Data!S1:S4,6)
+        2240: 80, // INDEX(COM.MICROSOFT.LINEST(Data!T1:T4,Data!S1:S4),1,2)
+        2241: 86.60254037844395, // INDEX(COM.MICROSOFT.LOGEST(Data!T1:T4,Data!S1:S4),1,2)
       };
 
       const parsedLocal = await parseXlsxBytes(rawBytes, "local.xlsx");
@@ -7420,6 +7441,31 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         }
       }
 
+      // v21.4.0 (2,240 FNS!! · 89 SUPER-ENGINES!!): Cross-assert ALL 10 new OASIS OpenFormula COM.MICROSOFT.* Fullwidth/BahtText/Hyperlink/Ref & Regression handlers directly against B2232..B2241!
+      const v214CrossPairs: Array<[number, string]> = [
+        [2232, '=COM.MICROSOFT.JIS("LEO2240")'],
+        [2233, '=COM.MICROSOFT.DBCS("STARLINK_V214")'],
+        [2234, "=COM.MICROSOFT.BAHTTEXT(2240.5)"],
+        [2235, '=COM.MICROSOFT.HYPERLINK("https://crossfoot.dev/leo","LEO_Space_2240")'],
+        [2236, '=COM.MICROSOFT.INDIRECT("Data!C4")'],
+        [2237, "=COM.MICROSOFT.OFFSET(Data!B2,2,2)"],
+        [2238, "=COM.MICROSOFT.TREND(Data!T1:T4,Data!S1:S4,7)"],
+        [2239, "=COM.MICROSOFT.GROWTH(Data!T1:T4,Data!S1:S4,6)"],
+        [2240, "=INDEX(COM.MICROSOFT.LINEST(Data!T1:T4,Data!S1:S4),1,2)"],
+        [2241, "=INDEX(COM.MICROSOFT.LOGEST(Data!T1:T4,Data!S1:S4),1,2)"],
+      ];
+      for (const [rowNum, addFormula] of v214CrossPairs) {
+        const addRes = evaluateFormula(addFormula, legacyCrossCtx);
+        expect(addRes.status).toBe("OK");
+        const oracleRaw = localModel.cells.get(`B${rowNum}`)!.evaluatedValue;
+        if (typeof oracleRaw === "string" || typeof oracleRaw === "boolean") {
+          expect(addRes.value).toBe(oracleRaw);
+        } else {
+          const localTol = Math.max(1e-10, 1e-13 * Math.abs(Number(oracleRaw)));
+          expect(Math.abs(Number(addRes.value) - Number(oracleRaw))).toBeLessThanOrEqual(localTol);
+        }
+      }
+
       // Surgical OOXML Export: original `xl/styles.xml` and `xl/worksheets/sheet1.xml` MUST be 100% BYTE-FOR-BYTE UNTOUCHED!
       const pack = await generateSamplePackBinary("meridian-board-pack");
       const pdf = await extractPdfFinancials(pack.pdfBytes, pdfjsLegacy as unknown as PdfJsModuleLike, {
@@ -7460,7 +7506,7 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         expect(existsSync(loOutPath)).toBe(true);
         const parsedLo = await parseXlsxBytes(new Uint8Array(readFileSync(loOutPath)), "lo_recalc.xlsx");
         const modelSheet = parsedLo.sheets.find((s) => s.name === "Model")!;
-        // Verify EVERY SINGLE ONE of the 2230 oracle rows (B2..B2231) against REAL LibreOffice Calc!!
+        // Verify EVERY SINGLE ONE of the 2240 oracle rows (B2..B2241) against REAL LibreOffice Calc!!
         for (const rowStr of Object.keys(expectedByRow)) {
           const r = Number(rowStr);
           const cell = modelSheet.cells.get(`B${r}`)!;
@@ -7484,8 +7530,8 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             expect(Math.abs(cell.evaluatedValue - cell.cachedValue)).toBeLessThanOrEqual(loTol);
           }
         }
-        // RT126-22: Cross-assert v13.6.0..v21.3.0 *_ADD & COM.MICROSOFT.* handlers directly against REAL LibreOffice Calc cached values!
-        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs, ...v158CrossPairs, ...v159CrossPairs, ...v160CrossPairs, ...v161CrossPairs, ...v162CrossPairs, ...v163CrossPairs, ...v164CrossPairs, ...v165CrossPairs, ...v166CrossPairs, ...v167CrossPairs, ...v168CrossPairs, ...v169CrossPairs, ...v170CrossPairs, ...v171CrossPairs, ...v172CrossPairs, ...v173CrossPairs, ...v174CrossPairs, ...v175CrossPairs, ...v176CrossPairs, ...v180CrossPairs, ...v181CrossPairs, ...v182CrossPairs, ...v183CrossPairs, ...v184CrossPairs, ...v185CrossPairs, ...v186CrossPairs, ...v187CrossPairs, ...v188CrossPairs, ...v189CrossPairs, ...v190CrossPairs, ...v191CrossPairs, ...v192CrossPairs, ...v193CrossPairs, ...v194CrossPairs, ...v195CrossPairs, ...v196CrossPairs, ...v197CrossPairs, ...v198CrossPairs, ...v199CrossPairs, ...v200CrossPairs, ...v201CrossPairs, ...v202CrossPairs, ...v203CrossPairs, ...v204CrossPairs, ...v205CrossPairs, ...v206CrossPairs, ...v207CrossPairs, ...v208CrossPairs, ...v209CrossPairs, ...v210CrossPairs, ...v211CrossPairs, ...v212CrossPairs, ...v213CrossPairs]) {
+        // RT126-22: Cross-assert v13.6.0..v21.4.0 *_ADD & COM.MICROSOFT.* handlers directly against REAL LibreOffice Calc cached values!
+        for (const [rowNum, addFormula] of [...v136CrossPairs, ...v137CrossPairs, ...v138CrossPairs, ...v139CrossPairs, ...v140CrossPairs, ...v141CrossPairs, ...v142CrossPairs, ...v143CrossPairs, ...v144CrossPairs, ...v145CrossPairs, ...v146CrossPairs, ...v147CrossPairs, ...v148CrossPairs, ...v149CrossPairs, ...v150CrossPairs, ...v151CrossPairs, ...v152CrossPairs, ...v153CrossPairs, ...v154CrossPairs, ...v155CrossPairs, ...v156CrossPairs, ...v157CrossPairs, ...v158CrossPairs, ...v159CrossPairs, ...v160CrossPairs, ...v161CrossPairs, ...v162CrossPairs, ...v163CrossPairs, ...v164CrossPairs, ...v165CrossPairs, ...v166CrossPairs, ...v167CrossPairs, ...v168CrossPairs, ...v169CrossPairs, ...v170CrossPairs, ...v171CrossPairs, ...v172CrossPairs, ...v173CrossPairs, ...v174CrossPairs, ...v175CrossPairs, ...v176CrossPairs, ...v180CrossPairs, ...v181CrossPairs, ...v182CrossPairs, ...v183CrossPairs, ...v184CrossPairs, ...v185CrossPairs, ...v186CrossPairs, ...v187CrossPairs, ...v188CrossPairs, ...v189CrossPairs, ...v190CrossPairs, ...v191CrossPairs, ...v192CrossPairs, ...v193CrossPairs, ...v194CrossPairs, ...v195CrossPairs, ...v196CrossPairs, ...v197CrossPairs, ...v198CrossPairs, ...v199CrossPairs, ...v200CrossPairs, ...v201CrossPairs, ...v202CrossPairs, ...v203CrossPairs, ...v204CrossPairs, ...v205CrossPairs, ...v206CrossPairs, ...v207CrossPairs, ...v208CrossPairs, ...v209CrossPairs, ...v210CrossPairs, ...v211CrossPairs, ...v212CrossPairs, ...v213CrossPairs, ...v214CrossPairs]) {
           const addRes = evaluateFormula(addFormula, legacyCrossCtx);
           expect(addRes.status).toBe("OK");
           const calcRaw = modelSheet.cells.get(`B${rowNum}`)!.cachedValue;

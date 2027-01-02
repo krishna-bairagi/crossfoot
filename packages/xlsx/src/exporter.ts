@@ -332,6 +332,7 @@ import {
   type DistrictEnergyAuditReport,
   type EvChargingAuditReport,
   type WasteToEnergyAuditReport,
+  type LeoSpaceAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -31233,5 +31234,140 @@ export function exportWasteToEnergyAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Waste_To_Energy", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_WtE_Authorities", rows: authRows },
+  ]);
+}
+
+/**
+ * Export Crossfoot v21.4.0 Institutional LEO Satellite, Ground-Station &
+ * Space-Communications Infrastructure Audit to live-formula 2-tab `.xlsx`
+ * (`_Crossfoot_LEO_Space_Infra` + `_Crossfoot_LEO_Offtakers`).
+ */
+export function exportLeoSpaceInfraAuditXlsx(
+  report: LeoSpaceAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional LEO Satellite, Ground-Station & Space-Comms Audit", safeText(`v${report.engineVersion}`)],
+    ["Constellation / Space-Infra Issuer", safeText(engagement?.clientName || report.sourceName)],
+    ["Constellation Type / Period / Currency", safeText(`${m.constellationType ?? "UNKNOWN"} · ${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Space Infrastructure & Digital ABS"}`)],
+    ["LEO Space Integrity Score / Verdict", `${m.leoScore}/100 (${m.leoGrade}) · ${report.overallStatus}`],
+    ["Active Sats / Usable Gbps / Fill (%) / Gateway Avail (%) / Sat Life (y)", decCell(m.activeSatellites), decCell(m.usableCapacityGbps), pctCell(m.capacityFillRatePct), pctCell(m.gatewayAvailabilityPct), decCell(m.satelliteUsefulLifeYrs)],
+    ["Total Revenue / EBITDA / CFADS / Total CapEx / Senior Debt / LTC (%)", moneyCell(m.totalRevenue), moneyCell(m.ebitda), moneyCell(m.cfads), moneyCell(m.totalProjectCapex), moneyCell(m.seniorDebt), pctCell(m.ltcPct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 14; // 8 meta + 12 summary + 1 check header + 1 = row 22
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Audit Summary Metrics (Live Excel Formulas)", "Value"],
+    ["Total Checks Executed", hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length, styleIdx: 8 } : 0],
+    ["Checks Passed (PASS)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")`, value: report.passCount, styleIdx: 8 } : 0],
+    ["Checks Watch (WATCH)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")`, value: report.watchCount, styleIdx: 8 } : 0],
+    ["Checks Failed (FAIL)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : 0],
+    ["Overall Verdict", hasChecks && report.overallStatus !== "INCOMPLETE" ? { formula: `=IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS"))`, value: report.overallStatus } : report.overallStatus],
+    ["Project DSCR (x)", decCell(m.dscr)],
+    ["Project LLCR (x)", decCell(m.llcr)],
+    ["DSRA Runway (months)", decCell(m.dsraMonths)],
+    ["Wholesale Offtake WALT (yrs)", decCell(m.wholesaleWaltYrs)],
+    ["IG Offtaker Mix (%)", pctCell(m.igOfftakerSharePct)],
+    [],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = [
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...report.checks.map((ch) => [
+      safeText(ch.id),
+      safeText(ch.category),
+      safeText(ch.title),
+      safeText(ch.expected ?? "—"),
+      safeText(ch.actual ?? "—"),
+      ch.status,
+      safeText(ch.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(ch.detail),
+    ]),
+  ];
+
+  const offRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot LEO Space-Comms Anchor Offtaker & Backlog Schedule", safeText(`v${report.engineVersion}`)],
+    ["Offtaker / Customer", "Normalized Parent Group", "Credit Rating", "Investment Grade", "Contracted Gbps", `Annual Revenue (${ccy})`, "Share (%)"],
+  ];
+  if (report.offtakers.length > 0) {
+    const firstRow = 3;
+    let sumGbps = 0;
+    let hasGbps = false;
+    let sumRev = 0;
+    let hasRev = false;
+    let sumSh = 0;
+    let hasSh = false;
+    for (const row of report.offtakers) {
+      if (row.contractedGbps !== undefined && Number.isFinite(row.contractedGbps)) { sumGbps += row.contractedGbps; hasGbps = true; }
+      if (row.annualRevenue !== undefined && Number.isFinite(row.annualRevenue)) { sumRev += isZeroDec ? Math.round(row.annualRevenue) : row.annualRevenue; hasRev = true; }
+      if (row.sharePct !== undefined && Number.isFinite(row.sharePct)) { sumSh += row.sharePct; hasSh = true; }
+      offRows.push([
+        safeText(row.offtaker) || "—",
+        safeText(row.offtakerGroup) || "—",
+        safeText(row.creditRating ?? "—"),
+        row.isInvestmentGrade === true ? "Yes" : row.isInvestmentGrade === false && row.creditRating !== "NR" ? "No" : "Unrated",
+        decCell(row.contractedGbps),
+        moneyCell(row.annualRevenue),
+        pctCell(row.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.offtakers.length - 1;
+    offRows.push([
+      "Total Scheduled Anchor Offtakers",
+      "—",
+      "—",
+      "—",
+      hasGbps ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumGbps, styleIdx: decStyleIdx } : "—",
+      hasRev ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumRev, styleIdx: moneyStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    offRows.push([
+      "Consolidated Constellation Capacity Pool (No Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.contractedCapacityGbps),
+      moneyCell(m.totalRevenue),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_LEO_Space_Infra", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_LEO_Offtakers", rows: offRows },
   ]);
 }

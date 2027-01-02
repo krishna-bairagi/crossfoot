@@ -473,6 +473,9 @@ import {
   runWasteToEnergyAuditFromXlsx,
   runWasteToEnergyAuditFromPdf,
   formatWasteToEnergyAuditMarkdown,
+  runLeoSpaceInfraAuditFromXlsx,
+  runLeoSpaceInfraAuditFromPdf,
+  formatLeoSpaceInfraAuditMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -785,6 +788,7 @@ import {
   type DistrictEnergyAuditReport,
   type EvChargingAuditReport,
   type WasteToEnergyAuditReport,
+  type LeoSpaceAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -987,6 +991,7 @@ import {
   exportDistrictEnergyAuditXlsx,
   exportEvChargingInfraAuditXlsx,
   exportWasteToEnergyAuditXlsx,
+  exportLeoSpaceInfraAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1278,6 +1283,7 @@ interface StudioState {
   districtReport: DistrictEnergyAuditReport | null;
   evChargeReport: EvChargingAuditReport | null;
   wteReport: WasteToEnergyAuditReport | null;
+  leoSpaceReport: LeoSpaceAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1512,6 +1518,7 @@ const state: StudioState = {
   districtReport: null,
   evChargeReport: null,
   wteReport: null,
+  leoSpaceReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2361,6 +2368,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetEvChargeCopyState();
   state.wteReport = null;
   resetWteCopyState();
+  state.leoSpaceReport = null;
+  resetLeoSpaceCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2675,6 +2684,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetEvChargeCopyState();
   state.wteReport = null;
   resetWteCopyState();
+  state.leoSpaceReport = null;
+  resetLeoSpaceCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3276,6 +3287,12 @@ function recomputeReportAndRender(): void {
     else {
       state.wteReport = null;
       resetWteCopyState();
+    }
+    const leoPanelSolo = document.getElementById("leospace-panel");
+    if (leoPanelSolo && !leoPanelSolo.classList.contains("hidden")) recomputeAndRenderLeoSpacePanel();
+    else {
+      state.leoSpaceReport = null;
+      resetLeoSpaceCopyState();
     }
     return;
   }
@@ -4541,6 +4558,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.wteReport = null;
     resetWteCopyState();
+  }
+  const leoPanel = document.getElementById("leospace-panel");
+  if (leoPanel && !leoPanel.classList.contains("hidden")) {
+    recomputeAndRenderLeoSpacePanel();
+  } else {
+    state.leoSpaceReport = null;
+    resetLeoSpaceCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5860,6 +5884,8 @@ function resetByodSessionState(): void {
   resetEvChargeCopyState();
   state.wteReport = null;
   resetWteCopyState();
+  state.leoSpaceReport = null;
+  resetLeoSpaceCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6918,6 +6944,7 @@ function wireEvents(): void {
       closeDistrictPanel();
       closeEvChargePanel();
       closeWtePanel();
+      closeLeoSpacePanel();
       return;
     }
 
@@ -7653,6 +7680,7 @@ function wireEvents(): void {
   wireDistrictPanelEvents();
   wireEvChargePanelEvents();
   wireWtePanelEvents();
+  wireLeoSpacePanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7913,6 +7941,8 @@ function resetAllEngineReportState(): void {
   resetEvChargeCopyState();
   state.wteReport = null;
   resetWteCopyState();
+  state.leoSpaceReport = null;
+  resetLeoSpaceCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -10700,6 +10730,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (wteGrid) clearChildren(wteGrid);
   const wteTbody = document.getElementById("wte-checks-tbody");
   if (wteTbody) clearChildren(wteTbody);
+  document.getElementById("leospace-panel")?.classList.add("hidden");
+  document.getElementById("open-leospace-btn")?.setAttribute("aria-expanded", "false");
+  state.leoSpaceReport = null;
+  const leoSummary = document.getElementById("leospace-summary");
+  if (leoSummary) leoSummary.textContent = "";
+  const leoExpBtn = document.getElementById("leospace-export-xlsx-btn") as HTMLButtonElement | null;
+  if (leoExpBtn) leoExpBtn.disabled = true;
+  const leoCopyBtn = document.getElementById("leospace-copy-md-btn") as HTMLButtonElement | null;
+  resetLeoSpaceCopyState();
+  if (leoCopyBtn) leoCopyBtn.disabled = true;
+  const leoGrid = document.getElementById("leospace-summary-grid");
+  if (leoGrid) clearChildren(leoGrid);
+  const leoTbody = document.getElementById("leospace-checks-tbody");
+  if (leoTbody) clearChildren(leoTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -57275,6 +57319,266 @@ function wireWtePanelEvents(): void {
       if (gen === wteCopyGen) {
         copyMdBtn.textContent = "Copy WtE Memo";
         showErrorBanner("Clipboard write blocked by browser — download WtE Audit .xlsx instead.");
+      }
+    }
+  });
+}
+
+let leoSpaceCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let leoSpaceCopyGen = 0;
+
+function resetLeoSpaceCopyState(): void {
+  leoSpaceCopyGen++;
+  if (leoSpaceCopyTimer) {
+    clearTimeout(leoSpaceCopyTimer);
+    leoSpaceCopyTimer = null;
+  }
+  const btn = document.getElementById("leospace-copy-md-btn");
+  if (btn) btn.textContent = "Copy LEO Memo";
+}
+
+function closeLeoSpacePanel(): void {
+  const panel = document.getElementById("leospace-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-leospace-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetLeoSpaceCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderLeoSpacePanel(): void {
+  const summaryEl = document.getElementById("leospace-summary");
+  const gridEl = document.getElementById("leospace-summary-grid");
+  const tbody = document.getElementById("leospace-checks-tbody");
+  const exportBtn = document.getElementById("leospace-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("leospace-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetLeoSpaceCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF LEO Satellite / Ground-Station Space-Comms model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.leoSpaceReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runLeoSpaceInfraAuditFromXlsx(state.xlsxModel, opts)
+    : runLeoSpaceInfraAuditFromPdf(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runLeoSpaceInfraAuditFromPdf(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.leoSpaceReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No LEO satellite constellation or ground-station infrastructure schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = (report.currency || "USD").toUpperCase();
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : ccy === "PLN" ? "zł" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number, d = 1) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(d)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `LEO Space ${m.leoScore}/100 (${m.leoGrade}) · ${report.overallStatus} · Fill ${fp(m.capacityFillRatePct)} · Avail ${fp(m.gatewayAvailabilityPct, 2)} · Backlog ${fp(m.contractedBacklogSharePct)} · LTC ${fp(m.ltcPct)} · DSCR ${fx(m.dscr)} · ${report.passCount} Pass · ${report.watchCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: LeoSpaceAuditReport["checks"]): "PASS" | "WATCH" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WATCH") ? "WATCH" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WATCH" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WATCH" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => (c.category === "Model Integrity" || c.category === "Data Integrity") && c.status !== "PASS");
+  const cPhys = report.checks.filter((c) => c.category === "Constellation Physics & Gateway SLA" || c.category === "Wholesale & Broadband Revenue");
+  const cCap = report.checks.filter((c) => c.category === "Gateway OpEx & CFADS" || c.category === "Constellation CapEx & Leverage");
+  const cDebt = report.checks.filter((c) => c.category === "Debt Service Coverage" || c.category === "Spectrum License & Backlog Tenor");
+  const cOff = report.checks.filter((c) => c.category === "Offtaker Credit & Concentration");
+
+  if (cErr.length > 0) {
+    const errFail = cErr.some((c) => c.status === "FAIL");
+    addCard("Formula & Bounds Integrity Gate", errFail ? "FAIL" : "WATCH", [
+      `${cErr.length} integrity check${cErr.length === 1 ? "" : "s"} flagged on LEO space sheets`,
+      errFail ? "LEO space-infra closing blocked" : "Stale cached formula cells detected — recalculate workbook",
+    ]);
+  }
+  addCard("Constellation Gbps, SLA & Backlog", cardSt(cPhys), [
+    `Sats: ${m.activeSatellites !== undefined ? Math.round(m.activeSatellites).toLocaleString("en-US") : "—"} · Usable: ${m.usableCapacityGbps !== undefined ? `${Math.round(m.usableCapacityGbps).toLocaleString("en-US")} Gbps` : "—"} · Fill: ${fp(m.capacityFillRatePct)}`,
+    `Rev: ${fm(m.totalRevenue)} · SLA: ${fp(m.gatewayAvailabilityPct, 2)} · Backlog: ${fp(m.contractedBacklogSharePct)}`,
+  ]);
+  addCard("EBITDA/CFADS, Spacecraft CapEx & LTC", cardSt(cCap), [
+    `EBITDA: ${fm(m.ebitda)} (${fp(m.ebitdaMarginPct)}) · CFADS: ${fm(m.cfads)}`,
+    `CapEx: ${fm(m.totalProjectCapex)} · Debt: ${fm(m.seniorDebt)} · LTC: ${fp(m.ltcPct)}`,
+  ]);
+  addCard("DSCR/LLCR, DSRA & Spectrum Tail", cardSt(cDebt), [
+    `DSCR: ${fx(m.dscr)} · LLCR: ${fx(m.llcr)} · DSRA: ${m.dsraMonths !== undefined ? `${m.dsraMonths.toFixed(1)} mos` : "—"}`,
+    `License: ${m.spectrumLicenseLifeYrs !== undefined ? `${m.spectrumLicenseLifeYrs.toFixed(1)}y` : "—"} vs Debt ${m.debtTenorYrs !== undefined ? `${m.debtTenorYrs.toFixed(1)}y` : "—"} · WALT: ${m.wholesaleWaltYrs !== undefined ? `${m.wholesaleWaltYrs.toFixed(1)}y` : "—"}`,
+  ]);
+  if (cOff.length > 0 || report.offtakers.length > 0) {
+    addCard("Anchor Offtaker Credit Mix", cardSt(cOff), [
+      `Offtakers: ${report.offtakers.length} · IG Mix: ${fp(m.igOfftakerSharePct)}`,
+      `Top Offtaker: ${fp(m.maxOfftakerSharePct)}${m.maxOfftakerName ? ` (${cleanUiText(m.maxOfftakerName)})` : ""}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WATCH", warnLines);
+  }
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.expected ?? "—")));
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.actual ?? "—")));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(`${r.sheet}!${r.address}`)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WATCH" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireLeoSpacePanelEvents(): void {
+  const openBtn = document.getElementById("open-leospace-btn");
+  const closeBtn = document.getElementById("close-leospace-btn");
+  const panel = document.getElementById("leospace-panel");
+  const exportXlsxBtn = document.getElementById("leospace-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("leospace-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderLeoSpacePanel();
+    } else {
+      closeLeoSpacePanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeLeoSpacePanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.leoSpaceReport) recomputeAndRenderLeoSpacePanel();
+    if (!state.leoSpaceReport || state.leoSpaceReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportLeoSpaceInfraAuditXlsx(state.leoSpaceReport, state.engagement);
+      const base =
+        state.leoSpaceReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "leo_space";
+      triggerDownload(bytes, `${base}_LEO_Space_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`LEO Space .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.leoSpaceReport) recomputeAndRenderLeoSpacePanel();
+    if (!state.leoSpaceReport || state.leoSpaceReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++leoSpaceCopyGen;
+    if (leoSpaceCopyTimer) {
+      clearTimeout(leoSpaceCopyTimer);
+      leoSpaceCopyTimer = null;
+    }
+    const md = formatLeoSpaceInfraAuditMarkdown(state.leoSpaceReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy LEO Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== leoSpaceCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied LEO Memo ✓";
+      if (leoSpaceCopyTimer) clearTimeout(leoSpaceCopyTimer);
+      leoSpaceCopyTimer = setTimeout(() => {
+        if (gen !== leoSpaceCopyGen) return;
+        copyMdBtn.textContent = "Copy LEO Memo";
+        leoSpaceCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === leoSpaceCopyGen) {
+        copyMdBtn.textContent = "Copy LEO Memo";
+        showErrorBanner("Clipboard write blocked by browser — download LEO Audit .xlsx instead.");
       }
     }
   });

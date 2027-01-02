@@ -430,6 +430,7 @@
         <button id="open-district-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="district-panel" title="Audit Institutional District-Energy, Combined-Heat-and-Power (CHP) &amp; Microgrid Concession / Campus Thermal Infrastructure Models (Steam MLbs/hr &amp; Chilled-Water Cooling Tons, Availability >= 97%, Distribution Efficiency >= 85% &amp; CHP >= 75%, Fixed Capacity Share >= 50% &amp; Fuel Pass-Through >= 85%, OpEx/EBITDA/CFADS Bridge, Plant+Piping CapEx &amp; LTC, DSCR/LLCR/DSRA, Concession Tail &amp; Anchor Hospital/University IG Mix — Super-Engine #86 · 2,210 CANONICAL Fns!!)">District Energy</button>
         <button id="open-evcharge-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="evcharge-panel" title="Audit Institutional Electric-Vehicle (EV) DC Fast-Charging Network, Fleet-Depot Electrification &amp; NEVI Infrastructure Project-Finance Models (DCFC Stall Throughput &amp; Utilization, Statutory 23 CFR §680.116 NEVI Uptime >= 97%, Retail Tariff vs Demand-Charge Spread &amp; Charging Gross Margin, OpEx/EBITDA/CFADS Bridge, Gross-to-Net CapEx &amp; NEVI Grant Offset, Net CapEx/Stall &amp; LTC, DSCR/LLCR/DSRA, Site-Host Lease Tail &amp; IG Partner Mix — Super-Engine #87 · 2,220 CANONICAL Fns!!)">EV Charging</button>
         <button id="open-wte-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="wte-panel" title="Audit Institutional Waste-to-Energy (WtE), Municipal Solid Waste (MSW) Tipping-Fee &amp; Carbon-Neutral Thermal Recovery Project-Finance Models (MSW Throughput, Boiler Availability >= 88%, MWh/Ton Energy Yield 0.45–0.90, Tipping-Fee/PPA/Metals Revenue Tie, Put-or-Pay Supply Share >= 65%, Ash/Emissions OpEx &amp; CFADS Bridge, EPC CapEx &amp; LTC, DSCR/LLCR/DSRA, Concession Tail &amp; IG Municipal Mix — Super-Engine #88 · 2,230 CANONICAL Fns!!)">Waste-to-Energy</button>
+        <button id="open-leospace-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="leospace-panel" title="Audit Institutional LEO Satellite, Ground-Station Teleport &amp; Space-Communications Infrastructure ABS / Project-Finance Models (Constellation Gbps Fill-Rate >= 65%, Gateway SLA >= 99.5%, Satellite Orbital Life >= 7y, Maritime/Aviation/Defense/Backhaul Revenue Tie &amp; Backlog >= 60%, Gateway/TT&amp;C &amp; In-Orbit Insurance CFADS Bridge, Spacecraft/Launch CapEx &amp; LTC <= 60%, DSCR/LLCR/DSRA, ITU Spectrum Tail &amp; IG Offtaker Mix — Super-Engine #89 · 2,240 CANONICAL Fns!!)">LEO Space Infra</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -6347,6 +6348,37 @@
       </div>
     </section>
 
+    <!-- v21.4.0 (2,240 CANONICAL FUNCTIONS!! · 89th ENTERPRISE SUPER-ENGINE!!): Interactive LEO Satellite, Ground-Station & Space-Communications Infrastructure Drawer -->
+    <section id="leospace-panel" class="panel leospace-panel hidden" role="region" aria-label="Institutional LEO Satellite, Ground-Station &amp; Space-Communications Infrastructure Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>LEO Satellite, Ground-Station &amp; Space-Comms Audit</h2>
+          <span id="leospace-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="leospace-export-xlsx-btn" class="mini-btn" type="button" disabled>LEO Audit .xlsx</button>
+          <button id="leospace-copy-md-btn" class="mini-btn" type="button" disabled>Copy LEO Memo</button>
+          <button id="close-leospace-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="leospace-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Constellation Gbps Fill-Rate &amp; Gateway SLA, Satellite Orbital Life, Maritime/Aviation/Defense Revenue Tie &amp; Backlog Share, TT&amp;C/Insurance OpEx &amp; CFADS Bridge, Spacecraft/Launch CapEx &amp; LTC, DSCR/LLCR/DSRA, ITU Spectrum Tail &amp; IG Offtaker Mix</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="leospace-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -6622,7 +6654,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v21.3.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v21.4.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
