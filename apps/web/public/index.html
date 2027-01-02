@@ -432,6 +432,7 @@
         <button id="open-wte-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="wte-panel" title="Audit Institutional Waste-to-Energy (WtE), Municipal Solid Waste (MSW) Tipping-Fee &amp; Carbon-Neutral Thermal Recovery Project-Finance Models (MSW Throughput, Boiler Availability >= 88%, MWh/Ton Energy Yield 0.45–0.90, Tipping-Fee/PPA/Metals Revenue Tie, Put-or-Pay Supply Share >= 65%, Ash/Emissions OpEx &amp; CFADS Bridge, EPC CapEx &amp; LTC, DSCR/LLCR/DSRA, Concession Tail &amp; IG Municipal Mix — Super-Engine #88 · 2,230 CANONICAL Fns!!)">Waste-to-Energy</button>
         <button id="open-leospace-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="leospace-panel" title="Audit Institutional LEO Satellite, Ground-Station Teleport &amp; Space-Communications Infrastructure ABS / Project-Finance Models (Constellation Gbps Fill-Rate >= 65%, Gateway SLA >= 99.5%, Satellite Orbital Life >= 7y, Maritime/Aviation/Defense/Backhaul Revenue Tie &amp; Backlog >= 60%, Gateway/TT&amp;C &amp; In-Orbit Insurance CFADS Bridge, Spacecraft/Launch CapEx &amp; LTC <= 60%, DSCR/LLCR/DSRA, ITU Spectrum Tail &amp; IG Offtaker Mix — Super-Engine #89 · 2,240 CANONICAL Fns!!)">LEO Space Infra</button>
         <button id="open-hydro-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="hydro-panel" title="Audit Institutional Pumped-Storage Hydropower (PSH), Run-of-River Hydro &amp; Long-Duration Energy-Storage (LDES) Concession Project-Finance Models (Reservoir MW×Hours GWh Tie, Round-Trip Efficiency 74–86%, Turbine Availability >= 94%, Capacity/Ancillary/Arbitrage/Tolling Revenue Tie &amp; Contracted Share >= 70%, Pumping/Civil O&amp;M &amp; CFADS Bridge, Tunneling/E&amp;M CapEx &amp; LTC <= 65%, DSCR/LLCR/DSRA, FERC License Tail &amp; IG Utility Mix — LANDMARK Super-Engine #90 · 2,250 CANONICAL Fns!!)">Pumped Hydro &amp; LDES</button>
+        <button id="open-port-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="port-panel" title="Audit Institutional Intermodal Container-Port, Automated Marine-Terminal &amp; Maritime Concession Project-Finance Models (TEU Capacity/Throughput Utilization 65–92%, STS Quay Crane Productivity >= 28 moves/hr, Berth Draft, Stevedoring/Demurrage/Reefer/Marine Revenue Tie &amp; MAG Share >= 65%, Concession Fee/Labor O&amp;M &amp; CFADS Bridge, Quay/Dredging/STS CapEx &amp; LTC <= 65%, DSCR/LLCR/DSRA, Port Concession Tail &amp; IG Shipping-Line Mix — Super-Engine #91 · 2,260 CANONICAL Fns!!)">Marine Port Terminal</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -6411,6 +6412,37 @@
       </div>
     </section>
 
+    <!-- v21.6.0 (2,260 CANONICAL FUNCTIONS!! · 91st ENTERPRISE SUPER-ENGINE!!): Interactive Container-Port & Automated Marine-Terminal Concession Drawer -->
+    <section id="port-panel" class="panel port-panel hidden" role="region" aria-label="Institutional Intermodal Container-Port &amp; Automated Marine-Terminal Concession Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>Container-Port &amp; Marine-Terminal Concession Audit</h2>
+          <span id="port-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="port-export-xlsx-btn" class="mini-btn" type="button" disabled>Port Audit .xlsx</button>
+          <button id="port-copy-md-btn" class="mini-btn" type="button" disabled>Copy Port Memo</button>
+          <button id="close-port-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="port-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>TEU Capacity &amp; Utilization (65–92%), STS Quay Crane Productivity (&gt;= 28 moves/hr), Stevedoring/Demurrage/Reefer/Marine Tie &amp; MAG Share, Concession Fee/Labor O&amp;M &amp; CFADS Bridge, Quay/STS CapEx &amp; LTC, DSCR/LLCR/DSRA, Concession Tail &amp; IG Shipping-Line Mix</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="port-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -6686,7 +6718,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v21.5.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v21.6.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

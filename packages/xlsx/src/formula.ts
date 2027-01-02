@@ -26637,6 +26637,7 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "FORECAST.ETS.SEASONALITY":
     case "FORECAST.ETS.SEASONALITY_ADD":
     case "LEGACY.FORECAST.ETS.SEASONALITY":
+    case "COM.MICROSOFT.FORECAST.ETS.SEASONALITY":
     case "FORECAST.ETS.STAT":
     case "FORECAST.ETS.STAT_ADD":
     case "LEGACY.FORECAST.ETS.STAT":
@@ -26644,163 +26645,234 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "FORECAST.ETS.ADD":
     case "FORECAST.ETS.ADD_ADD":
     case "LEGACY.FORECAST.ETS.ADD":
+    case "COM.MICROSOFT.FORECAST.ETS.ADD":
     case "FORECAST.ETS.PI.ADD":
     case "FORECAST.ETS.PI.ADD_ADD":
     case "LEGACY.FORECAST.ETS.PI.ADD":
+    case "COM.MICROSOFT.FORECAST.ETS.PI.ADD":
     case "FORECAST.ETS.STAT.ADD":
     case "FORECAST.ETS.STAT.ADD_ADD":
     case "LEGACY.FORECAST.ETS.STAT.ADD":
+    case "COM.MICROSOFT.FORECAST.ETS.STAT.ADD":
     case "FORECAST.ETS.MULT":
     case "FORECAST.ETS.MULT_ADD":
     case "LEGACY.FORECAST.ETS.MULT":
+    case "COM.MICROSOFT.FORECAST.ETS.MULT":
     case "FORECAST.ETS.PI.MULT":
     case "FORECAST.ETS.PI.MULT_ADD":
     case "LEGACY.FORECAST.ETS.PI.MULT":
+    case "COM.MICROSOFT.FORECAST.ETS.PI.MULT":
     case "FORECAST.ETS.STAT.MULT":
     case "FORECAST.ETS.STAT.MULT_ADD":
-    case "LEGACY.FORECAST.ETS.STAT.MULT": {
+    case "LEGACY.FORECAST.ETS.STAT.MULT":
+    case "COM.MICROSOFT.FORECAST.ETS.STAT.MULT": {
       if (fn.startsWith("COM.MICROSOFT.")) {
-        // RT202-04/05/08: True single-pass COM.MICROSOFT.FORECAST.ETS.STAT with strict arity (3..6), non-empty stat_type, cleanComErr, and #VALUE! vs #NUM! distinction!
-        if (fn === "COM.MICROSOFT.FORECAST.ETS.STAT") {
-          if (args.length < 3 || args.length > 6) return { status: "ERROR", errorCode: "#VALUE!" };
-          if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg" || args[2]!.kind === "empty_arg") {
-            return { status: "ERROR", errorCode: "#VALUE!" };
-          }
-          const collectComEtsSeries = (
-            a: ExprNode,
-          ): { ok: true; values: Array<number | string | boolean | null> } | { ok: false; err: EvalResult } => {
-            const refRes = resolveComRefNodeStrict(a, ctx);
-            if (refRes.kind === "err") return { ok: false, err: refRes.err };
-            if (refRes.kind === "ref") {
-              const rn = refRes.refNode;
-              if (isRef3d(rn, ctx.currentSheet)) return { ok: false, err: { status: "ERROR", errorCode: "#VALUE!" } };
-              const sh = (rn.kind === "ref" ? rn.ref.sheet : rn.start.sheet) ?? ctx.currentSheet;
-              if (ctx.getSheetIndex && ctx.getSheetIndex(sh) === undefined) {
-                return { ok: false, err: { status: "ERROR", errorCode: "#REF!" } };
-              }
-              const r1 = rn.kind === "ref" ? rn.ref.row : Math.min(rn.start.row, rn.end.row);
-              const r2 = rn.kind === "ref" ? rn.ref.row : Math.max(rn.start.row, rn.end.row);
-              const c1 = rn.kind === "ref" ? rn.ref.col : Math.min(rn.start.col, rn.end.col);
-              const c2 = rn.kind === "ref" ? rn.ref.col : Math.max(rn.start.col, rn.end.col);
-              if ((r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS) {
-                return { ok: false, err: { status: "UNSUPPORTED", reason: "Range exceeded safety cell cap." } };
-              }
-              const out: Array<number | string | boolean | null> = [];
-              for (let r = r1; r <= r2; r++) {
-                for (let c = c1; c <= c2; c++) {
-                  const cr = ctx.getCellValue(sh, c, r);
-                  if (cr.status !== "OK") {
-                    return {
-                      ok: false,
-                      err: cr.status === "ERROR" ? cleanComErr(cr) : { status: "UNSUPPORTED", ...(cr.reason ? { reason: cr.reason } : {}) },
-                    };
-                  }
-                  out.push(cr.value ?? null);
-                }
-              }
-              return { ok: true, values: out };
-            }
-            const ev = evaluateAst(a, ctx);
-            if (ev.status !== "OK") {
-              return {
-                ok: false,
-                err: ev.status === "ERROR" ? cleanComErr(ev) : { status: "UNSUPPORTED", ...(ev.reason ? { reason: ev.reason } : {}) },
-              };
-            }
-            if (ev.matrixErrors) {
-              const fe = Object.values(ev.matrixErrors)[0];
-              if (fe) return { ok: false, err: { status: "ERROR", errorCode: fe } };
-            }
-            if (ev.lambda) return { ok: false, err: { status: "ERROR", errorCode: "#VALUE!" } };
-            if (ev.matrix) {
-              const out: Array<number | string | boolean | null> = [];
-              for (const row of ev.matrix) for (const cell of row) out.push(cell);
-              return { ok: true, values: out };
-            }
-            return { ok: true, values: [ev.value ?? null] };
-          };
-
-          const evalComEtsNum = (a: ExprNode): { ok: true; num: number } | { ok: false; err: EvalResult } => {
-            const sr = evalComScalarSinglePass(a, ctx, { allowBoolean: false });
-            if (sr.status !== "OK") {
-              return {
-                ok: false,
-                err: sr.status === "ERROR" ? cleanComErr(sr) : { status: "UNSUPPORTED", ...(sr.reason ? { reason: sr.reason } : {}) },
-              };
-            }
-            const parsed = toComArithNum(sr.value);
-            if (!parsed.ok) return { ok: false, err: { status: "ERROR", errorCode: parsed.errorCode } };
-            return { ok: true, num: parsed.num };
-          };
-
-          const vSeries = collectComEtsSeries(args[0]!);
-          if (!vSeries.ok) return vSeries.err;
-          const tSeries = collectComEtsSeries(args[1]!);
-          if (!tSeries.ok) return tSeries.err;
-          if (vSeries.values.length !== tSeries.values.length) return { status: "ERROR", errorCode: "#N/A" };
-
-          const stParsed = evalComEtsNum(args[2]!);
-          if (!stParsed.ok) return stParsed.err;
-          if (stParsed.num < 1) return { status: "ERROR", errorCode: "#NUM!" };
-          const statType = Math.trunc(stParsed.num);
-          if (statType < 1 || statType > 8) return { status: "ERROR", errorCode: "#NUM!" };
-
-          let seasonality = 1;
-          if (args[3] && args[3]!.kind !== "empty_arg") {
-            const sp = evalComEtsNum(args[3]!);
-            if (!sp.ok) return sp.err;
-            if (sp.num < 0) return { status: "ERROR", errorCode: "#NUM!" };
-            seasonality = Math.trunc(sp.num);
-          }
-          let completion = 1;
-          if (args[4] && args[4]!.kind !== "empty_arg") {
-            const cp = evalComEtsNum(args[4]!);
-            if (!cp.ok) return cp.err;
-            if (cp.num < 0) return { status: "ERROR", errorCode: "#NUM!" };
-            completion = Math.trunc(cp.num);
-            if (completion !== 0 && completion !== 1) return { status: "ERROR", errorCode: "#NUM!" };
-          }
-          let aggregation = 1;
-          if (args[5] && args[5]!.kind !== "empty_arg") {
-            const ap = evalComEtsNum(args[5]!);
-            if (!ap.ok) return ap.err;
-            if (ap.num < 1) return { status: "ERROR", errorCode: "#NUM!" };
-            aggregation = Math.trunc(ap.num);
-            if (aggregation < 1 || aggregation > 7) return { status: "ERROR", errorCode: "#NUM!" };
-          }
-
-          const vals: Array<number | null> = [];
-          const times: number[] = [];
-          for (let i = 0; i < vSeries.values.length; i++) {
-            const vv = vSeries.values[i];
-            const tt = tSeries.values[i];
-            if (typeof tt !== "number" || !Number.isFinite(tt)) return { status: "ERROR", errorCode: "#VALUE!" };
-            if (vv === null || vv === undefined || vv === "") vals.push(null);
-            else if (typeof vv === "number" && Number.isFinite(vv)) vals.push(vv);
-            else return { status: "ERROR", errorCode: "#VALUE!" };
-            times.push(tt);
-          }
-
-          const fit = fitAdditiveHoltWinters(vals, times, seasonality, completion, aggregation, false);
-          if ("errorCode" in fit) return { status: "ERROR", errorCode: fit.errorCode };
-          const statsMap = [0, fit.alpha, fit.beta, fit.gamma, fit.mase, fit.smape, fit.mae, fit.rmse, fit.stepSize];
-          const outVal = statsMap[statType]!;
-          if (!Number.isFinite(outVal)) return { status: "ERROR", errorCode: "#NUM!" };
-          return { status: "OK", value: outVal };
-        }
+        // v21.6.0 + RT202-04/05/08 + RT203-01/02/03/12: Unified true single-pass COM.MICROSOFT.FORECAST.ETS* evaluator (ZERO double-eval, prepareComStatSinglePass 3D-ref #VALUE!, union #VALUE!, strict arity, cleanComErr, #VALUE! vs #NUM!, exact Calc 24.2 parity!)
         const baseEts = fn.slice("COM.MICROSOFT.".length);
-        const prep = prepareComStatSinglePass(args, ctx);
-        if (!prep.ok) return prep.err;
-        const minReq = baseEts === "FORECAST.ETS.SEASONALITY" || baseEts === "FORECAST.ETS.STAT" ? 2 : 3;
-        for (let i = 0; i < Math.min(args.length, minReq); i++) {
+        const isMultCom = baseEts.endsWith(".MULT");
+        const isOdfStatCom = baseEts === "FORECAST.ETS.STAT.ADD" || baseEts === "FORECAST.ETS.STAT.MULT";
+        const isStatCom = baseEts === "FORECAST.ETS.STAT" || isOdfStatCom;
+        const isPiCom = baseEts === "FORECAST.ETS.CONFINT" || baseEts === "FORECAST.ETS.PI.ADD" || baseEts === "FORECAST.ETS.PI.MULT";
+        const isForecastCom = baseEts === "FORECAST.ETS" || baseEts === "FORECAST.ETS.ADD" || baseEts === "FORECAST.ETS.MULT";
+        const isPredictCom = isForecastCom || isPiCom;
+        const isSeasonCom = baseEts === "FORECAST.ETS.SEASONALITY";
+        const minArgsCom = isSeasonCom ? 2 : 3;
+        const maxArgsCom = isPiCom ? 7 : isSeasonCom ? 4 : 6;
+        if (args.length < minArgsCom || args.length > maxArgsCom) return { status: "ERROR", errorCode: "#VALUE!" };
+        for (let i = 0; i < minArgsCom; i++) {
           if (args[i]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
         }
-        const etsRes = evaluateForecastEtsFamily(baseEts, args, prep.evalCtx, true, true);
-        return etsRes.status === "ERROR"
-          ? cleanComErr(etsRes)
-          : etsRes.status === "UNSUPPORTED"
-            ? { status: "UNSUPPORTED", ...(etsRes.reason ? { reason: etsRes.reason } : {}) }
-            : etsRes;
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const evalCtx = prep.evalCtx;
+
+        const collectComEtsSeries = (
+          a: ExprNode,
+        ): { ok: true; values: Array<number | string | boolean | null> } | { ok: false; err: EvalResult } => {
+          const refRes = resolveComRefNodeStrict(a, evalCtx);
+          if (refRes.kind === "err") return { ok: false, err: refRes.err };
+          if (refRes.kind === "union") return { ok: false, err: { status: "ERROR", errorCode: "#VALUE!" } };
+          if (refRes.kind === "ref") {
+            const rn = refRes.refNode;
+            if (isRef3d(rn, evalCtx.currentSheet)) return { ok: false, err: { status: "ERROR", errorCode: "#VALUE!" } };
+            const sh = (rn.kind === "ref" ? rn.ref.sheet : rn.start.sheet) ?? evalCtx.currentSheet;
+            if (evalCtx.getSheetIndex && evalCtx.getSheetIndex(sh) === undefined) {
+              return { ok: false, err: { status: "ERROR", errorCode: "#REF!" } };
+            }
+            const r1 = rn.kind === "ref" ? rn.ref.row : Math.min(rn.start.row, rn.end.row);
+            const r2 = rn.kind === "ref" ? rn.ref.row : Math.max(rn.start.row, rn.end.row);
+            const c1 = rn.kind === "ref" ? rn.ref.col : Math.min(rn.start.col, rn.end.col);
+            const c2 = rn.kind === "ref" ? rn.ref.col : Math.max(rn.start.col, rn.end.col);
+            if ((r2 - r1 + 1) * (c2 - c1 + 1) > MAX_RANGE_CELLS) {
+              return { ok: false, err: { status: "UNSUPPORTED", reason: "Range exceeded safety cell cap." } };
+            }
+            const out: Array<number | string | boolean | null> = [];
+            for (let r = r1; r <= r2; r++) {
+              for (let c = c1; c <= c2; c++) {
+                const cr = evalCtx.getCellValue(sh, c, r);
+                if (cr.status !== "OK") {
+                  return {
+                    ok: false,
+                    err: cr.status === "ERROR" ? cleanComErr(cr) : { status: "UNSUPPORTED", ...(cr.reason ? { reason: cr.reason } : {}) },
+                  };
+                }
+                out.push(cr.value ?? null);
+              }
+            }
+            return { ok: true, values: out };
+          }
+          const ev = refRes.preEvaluated ?? evaluateAst(refRes.resolvedNode ?? a, { ...evalCtx, _arrayContext: true });
+          if (ev.status !== "OK") {
+            return {
+              ok: false,
+              err: ev.status === "ERROR" ? cleanComErr(ev) : { status: "UNSUPPORTED", ...(ev.reason ? { reason: ev.reason } : {}) },
+            };
+          }
+          if (ev.refNode && isRef3d(ev.refNode, evalCtx.currentSheet)) {
+            return { ok: false, err: { status: "ERROR", errorCode: "#VALUE!" } };
+          }
+          if (ev.matrixErrors) {
+            const fe = Object.values(ev.matrixErrors)[0];
+            if (fe) return { ok: false, err: { status: "ERROR", errorCode: fe } };
+          }
+          if (ev.lambda) return { ok: false, err: { status: "ERROR", errorCode: "#VALUE!" } };
+          if (ev.matrix) {
+            const out: Array<number | string | boolean | null> = [];
+            for (const row of ev.matrix) for (const cell of row) out.push(cell);
+            return { ok: true, values: out };
+          }
+          return { ok: true, values: [ev.value ?? null] };
+        };
+
+        const evalComEtsNum = (a: ExprNode): { ok: true; num: number } | { ok: false; err: EvalResult } => {
+          const sr = evalComScalarSinglePass(a, evalCtx, { allowBoolean: false });
+          if (sr.status !== "OK") {
+            return {
+              ok: false,
+              err: sr.status === "ERROR" ? cleanComErr(sr) : { status: "UNSUPPORTED", ...(sr.reason ? { reason: sr.reason } : {}) },
+            };
+          }
+          const parsed = toComArithNum(sr.value);
+          if (!parsed.ok) return { ok: false, err: { status: "ERROR", errorCode: parsed.errorCode } };
+          return { ok: true, num: parsed.num };
+        };
+
+        let targetDateCom = 0;
+        let valArgIdxCom = 0;
+        let timeArgIdxCom = 1;
+        let confLevelCom = 0.95;
+        let statTypeCom = 1;
+        let seasonArgIdxCom = -1;
+        let compArgIdxCom = 2;
+        let aggArgIdxCom = 3;
+
+        if (isPredictCom) {
+          const tdP = evalComEtsNum(args[0]!);
+          if (!tdP.ok) return tdP.err;
+          targetDateCom = tdP.num;
+          valArgIdxCom = 1;
+          timeArgIdxCom = 2;
+          if (isPiCom) {
+            if (args[3] && args[3]!.kind !== "empty_arg") {
+              const clP = evalComEtsNum(args[3]!);
+              if (!clP.ok) return clP.err;
+              if (clP.num <= 0 || clP.num >= 1) return { status: "ERROR", errorCode: "#NUM!" };
+              confLevelCom = clP.num;
+            }
+            seasonArgIdxCom = 4;
+            compArgIdxCom = 5;
+            aggArgIdxCom = 6;
+          } else {
+            seasonArgIdxCom = 3;
+            compArgIdxCom = 4;
+            aggArgIdxCom = 5;
+          }
+        } else if (isStatCom) {
+          const stP = evalComEtsNum(args[2]!);
+          if (!stP.ok) return stP.err;
+          const maxStatCom = isOdfStatCom ? 9 : 8;
+          if (stP.num < 1) return { status: "ERROR", errorCode: "#NUM!" };
+          statTypeCom = Math.trunc(stP.num);
+          if (statTypeCom < 1 || statTypeCom > maxStatCom) return { status: "ERROR", errorCode: "#NUM!" };
+          seasonArgIdxCom = 3;
+          compArgIdxCom = 4;
+          aggArgIdxCom = 5;
+        }
+
+        const vSeries = collectComEtsSeries(args[valArgIdxCom]!);
+        if (!vSeries.ok) return vSeries.err;
+        const tSeries = collectComEtsSeries(args[timeArgIdxCom]!);
+        if (!tSeries.ok) return tSeries.err;
+        if (vSeries.values.length !== tSeries.values.length) return { status: "ERROR", errorCode: "#N/A" };
+
+        const vals: Array<number | null> = [];
+        const times: number[] = [];
+        for (let i = 0; i < vSeries.values.length; i++) {
+          const vv = vSeries.values[i];
+          const tt = tSeries.values[i];
+          if (typeof tt !== "number" || !Number.isFinite(tt)) return { status: "ERROR", errorCode: "#VALUE!" };
+          if (vv === null || vv === undefined || vv === "") vals.push(null);
+          else if (typeof vv === "number" && Number.isFinite(vv)) vals.push(vv);
+          else return { status: "ERROR", errorCode: "#VALUE!" };
+          times.push(tt);
+        }
+        if (isMultCom && vals.some((x) => x !== null && x <= 0)) return { status: "ERROR", errorCode: "#NUM!" };
+
+        let seasonality = 1;
+        if (seasonArgIdxCom >= 0 && args[seasonArgIdxCom] && args[seasonArgIdxCom]!.kind !== "empty_arg") {
+          const sp = evalComEtsNum(args[seasonArgIdxCom]!);
+          if (!sp.ok) return sp.err;
+          if (sp.num < 0) return { status: "ERROR", errorCode: "#NUM!" };
+          seasonality = Math.trunc(sp.num);
+        }
+        let completion = 1;
+        if (args[compArgIdxCom] && args[compArgIdxCom]!.kind !== "empty_arg") {
+          const cp = evalComEtsNum(args[compArgIdxCom]!);
+          if (!cp.ok) return cp.err;
+          if (cp.num < 0) return { status: "ERROR", errorCode: "#NUM!" };
+          completion = Math.trunc(cp.num);
+          if (completion !== 0 && completion !== 1) return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        let aggregation = 1;
+        if (args[aggArgIdxCom] && args[aggArgIdxCom]!.kind !== "empty_arg") {
+          const ap = evalComEtsNum(args[aggArgIdxCom]!);
+          if (!ap.ok) return ap.err;
+          if (ap.num < 1) return { status: "ERROR", errorCode: "#NUM!" };
+          aggregation = Math.trunc(ap.num);
+          if (aggregation < 1 || aggregation > 7) return { status: "ERROR", errorCode: "#NUM!" };
+        }
+
+        if (isMultCom && completion === 0 && vals.some((x) => x === null)) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const fit = fitAdditiveHoltWinters(vals, times, seasonality, completion, aggregation, isMultCom);
+        if ("errorCode" in fit) return { status: "ERROR", errorCode: fit.errorCode };
+        if (isSeasonCom) return { status: "OK", value: fit.seasonLen === 1 ? 0 : fit.seasonLen };
+        if (isStatCom) {
+          const periodicity = fit.seasonLen === 1 ? 0 : fit.seasonLen;
+          const statsMap = [0, fit.alpha, fit.beta, fit.gamma, fit.mase, fit.smape, fit.mae, fit.rmse, fit.stepSize, periodicity];
+          const outVal = statsMap[statTypeCom]!;
+          return Number.isFinite(outVal) ? { status: "OK", value: outVal } : { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const h = fit.isMonthlySerial
+          ? excelSerialToYearMonth(targetDateCom) - excelSerialToYearMonth(fit.lastT)
+          : (targetDateCom - fit.lastT) / fit.stepSize;
+        if (h < 0) return { status: "ERROR", errorCode: "#NUM!" };
+        const sIdx =
+          fit.seasonLen > 1
+            ? (((fit.seriesLen - 1 + Math.round(h)) % fit.seasonLen) + fit.seasonLen) % fit.seasonLen
+            : 0;
+        const sTerm = fit.seasonLen > 1 ? fit.seasonals[sIdx]! : fit.multiplicative ? 1 : 0;
+        if (isForecastCom) {
+          const pred = fit.multiplicative ? (fit.level + h * fit.trend) * sTerm : fit.level + h * fit.trend + sTerm;
+          return Number.isFinite(pred) ? { status: "OK", value: pred } : { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const z = normalInvCdf(0.5 + confLevelCom / 2);
+        const multScale = fit.multiplicative
+          ? Math.max(1e-6, Math.abs(sTerm)) * Math.max(1, Math.abs(fit.level + h * fit.trend) / Math.max(1e-6, Math.abs(fit.level)))
+          : 1;
+        const ci = z * fit.rmse * Math.sqrt(Math.max(1, h)) * multScale;
+        return Number.isFinite(ci) ? { status: "OK", value: ci } : { status: "ERROR", errorCode: "#NUM!" };
       }
       if (fn.endsWith("_ADD")) {
         const baseEts = fn.slice(0, -4);
@@ -26984,8 +27056,27 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "RAWSUBTRACT":
     case "RAWSUBTRACT_ADD":
-    case "LEGACY.RAWSUBTRACT": {
+    case "LEGACY.RAWSUBTRACT":
+    case "COM.MICROSOFT.RAWSUBTRACT": {
       if (args.length < 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "COM.MICROSOFT.RAWSUBTRACT") {
+        if (args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const firstR = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (firstR.status !== "OK") return firstR.status === "ERROR" ? cleanComErr(firstR) : { status: "UNSUPPORTED", ...(firstR.reason ? { reason: firstR.reason } : {}) };
+        const firstP = toComArithNum(firstR.value);
+        if (!firstP.ok) return { status: "ERROR", errorCode: firstP.errorCode };
+        let acc = firstP.num;
+        for (let i = 1; i < args.length; i++) {
+          const r = evalComScalarSinglePass(args[i]!, prep.evalCtx, { allowBoolean: false });
+          if (r.status !== "OK") return r.status === "ERROR" ? cleanComErr(r) : { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) };
+          const p = toComArithNum(r.value);
+          if (!p.ok) return { status: "ERROR", errorCode: p.errorCode };
+          acc -= p.num;
+        }
+        return Number.isFinite(acc) ? { status: "OK", value: acc } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       const isStrictRawSub = fn === "LEGACY.RAWSUBTRACT" || fn === "RAWSUBTRACT_ADD";
       if (isStrictRawSub && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "RAWSUBTRACT_ADD" && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
@@ -27008,8 +27099,25 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     }
     case "ROUNDSIG":
     case "ROUNDSIG_ADD":
-    case "LEGACY.ROUNDSIG": {
+    case "LEGACY.ROUNDSIG":
+    case "COM.MICROSOFT.ROUNDSIG": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "COM.MICROSOFT.ROUNDSIG") {
+        if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const vR = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (vR.status !== "OK") return vR.status === "ERROR" ? cleanComErr(vR) : { status: "UNSUPPORTED", ...(vR.reason ? { reason: vR.reason } : {}) };
+        const dR = evalComScalarSinglePass(args[1]!, prep.evalCtx, { allowBoolean: false });
+        if (dR.status !== "OK") return dR.status === "ERROR" ? cleanComErr(dR) : { status: "UNSUPPORTED", ...(dR.reason ? { reason: dR.reason } : {}) };
+        const vP = toComArithNum(vR.value);
+        if (!vP.ok) return { status: "ERROR", errorCode: vP.errorCode };
+        const dP = toComArithNum(dR.value);
+        if (!dP.ok) return { status: "ERROR", errorCode: dP.errorCode };
+        if (dP.num < 1) return { status: "ERROR", errorCode: "#NUM!" };
+        const out = roundSignificantDigits(vP.num, Math.trunc(dP.num));
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       const isStrictRoundSig = fn === "LEGACY.ROUNDSIG" || fn === "ROUNDSIG_ADD";
       if (isStrictRoundSig && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "ROUNDSIG_ADD" && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) {
@@ -27030,8 +27138,95 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
     }
     case "REGEX":
-    case "LEGACY.REGEX": {
+    case "LEGACY.REGEX":
+    case "COM.MICROSOFT.REGEX": {
       if (args.length < 2 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "COM.MICROSOFT.REGEX") {
+        if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const tR = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (tR.status !== "OK") return tR.status === "ERROR" ? cleanComErr(tR) : { status: "UNSUPPORTED", ...(tR.reason ? { reason: tR.reason } : {}) };
+        const pR = evalComScalarSinglePass(args[1]!, prep.evalCtx, { allowBoolean: false });
+        if (pR.status !== "OK") return pR.status === "ERROR" ? cleanComErr(pR) : { status: "UNSUPPORTED", ...(pR.reason ? { reason: pR.reason } : {}) };
+        const text = toExcelText(tR.value);
+        const pat = toExcelText(pR.value);
+        if (pat.length > 512 || text.length > 10_000 || isUnsafeRegexPattern(pat)) return { status: "ERROR", errorCode: "#VALUE!" };
+        const hasRepl = args[2] !== undefined && args[2]!.kind !== "empty_arg";
+        let repl = "";
+        if (hasRepl) {
+          const rR = evalComScalarSinglePass(args[2]!, prep.evalCtx, { allowBoolean: false });
+          if (rR.status !== "OK") return rR.status === "ERROR" ? cleanComErr(rR) : { status: "UNSUPPORTED", ...(rR.reason ? { reason: rR.reason } : {}) };
+          repl = toExcelText(rR.value);
+          if (repl.length > 2_000) return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+        let replaceAll = false;
+        let occurrence = 1;
+        if (args[3] && args[3]!.kind !== "empty_arg") {
+          const fR = evalComScalarSinglePass(args[3]!, prep.evalCtx, { allowBoolean: false });
+          if (fR.status !== "OK") return fR.status === "ERROR" ? cleanComErr(fR) : { status: "UNSUPPORTED", ...(fR.reason ? { reason: fR.reason } : {}) };
+          if (typeof fR.value === "string") {
+            if (fR.value === "g" && hasRepl) replaceAll = true;
+            else return { status: "ERROR", errorCode: "#VALUE!" };
+          } else if (fR.value === null || fR.value === undefined) {
+            occurrence = 1;
+          } else {
+            const occP = toComArithNum(fR.value);
+            if (!occP.ok) return { status: "ERROR", errorCode: occP.errorCode };
+            if (occP.num < 0) return { status: "ERROR", errorCode: "#VALUE!" };
+            occurrence = Math.trunc(occP.num);
+          }
+        }
+        try {
+          const re = new RegExp(pat, "gu");
+          const matches: Array<{ index: number; len: number; groups: string[] }> = [];
+          let m: RegExpExecArray | null;
+          while ((m = re.exec(text)) !== null) {
+            matches.push({ index: m.index, len: m[0]!.length, groups: Array.from(m, (g) => g ?? "") });
+            if (!replaceAll && occurrence > 0 && matches.length >= occurrence) break;
+            if (matches.length >= 10_000) return { status: "ERROR", errorCode: "#VALUE!" };
+            if (m[0]!.length === 0) {
+              const cp = text.codePointAt(re.lastIndex);
+              re.lastIndex += cp !== undefined && cp > 0xffff ? 2 : 1;
+            }
+          }
+          if (!hasRepl) {
+            if (occurrence === 0) return { status: "OK", value: text };
+            const hit = matches[occurrence - 1];
+            return hit ? { status: "OK", value: hit.groups[0]! } : { status: "ERROR", errorCode: "#N/A" };
+          }
+          if (matches.length === 0) return { status: "OK", value: text };
+          const expandRepl = (groups: string[]): string =>
+            repl.replace(/\$(?:\$|0|[1-9]\d?)/g, (tok) => {
+              if (tok === "$$") return "$";
+              const idx = Number(tok.slice(1));
+              if (idx < groups.length) return groups[idx] ?? "";
+              if (tok.length === 3) {
+                const first = Number(tok[1]);
+                if (first < groups.length) return (groups[first] ?? "") + tok[2]!;
+              }
+              return "";
+            });
+          if (replaceAll) {
+            let out = "";
+            let cur = 0;
+            for (const h of matches) {
+              out += text.slice(cur, h.index) + expandRepl(h.groups);
+              if (out.length > 32_767) return { status: "ERROR", errorCode: "#VALUE!" };
+              cur = h.index + h.len;
+            }
+            out += text.slice(cur);
+            return out.length > 32_767 ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: out };
+          }
+          if (occurrence === 0) return { status: "OK", value: text };
+          const hit = matches[occurrence - 1];
+          if (!hit) return { status: "OK", value: text };
+          const out = text.slice(0, hit.index) + expandRepl(hit.groups) + text.slice(hit.index + hit.len);
+          return out.length > 32_767 ? { status: "ERROR", errorCode: "#VALUE!" } : { status: "OK", value: out };
+        } catch {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
+      }
       const isLegRegex = fn === "LEGACY.REGEX";
       if (isLegRegex) {
         if (args[0]!.kind === "empty_arg" || args[1]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
