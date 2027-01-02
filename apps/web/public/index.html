@@ -427,6 +427,7 @@
         <button id="open-railcar-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="railcar-panel" title="Audit Institutional Railcar, Intermodal Container &amp; Freight-Rolling-Stock Operating-Lease ABS Models (Fleet Utilization >= 92%, AAR Rule 88 Age &amp; Useful Life, Appraised Fleet Value AFV &amp; Lease Revenue Tie, Full-Service Maint &amp; HM-201 Reserve to NCF Bridge, Class A/B Tranche Sum, Senior/Total LTV &amp; OC, ABS DSCR Cash-Trap/Rapid-Amort Triggers, 9-Month Liquidity Reserve LRA, Lease WALT &amp; IG Lessee Mix — Super-Engine #83 · 2,180 CANONICAL Fns!!)">Railcar ABS</button>
         <button id="open-coldstorage-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="coldstorage-panel" title="Audit Institutional Cold-Storage, Automated Logistics &amp; Refrigerated Warehouse CMBS / Infrastructure Models (Pallet Rollforward &amp; Economic Occupancy >= 82%, Storage Rent &amp; Handling Revenue Tie, Refrigeration kWh/Pallet Intensity &amp; NOI/AFFO Bridge, Appraised Cap Rate, LTV <= 65% &amp; Debt Yield >= 9.5%, CMBS DSCR >= 1.45x, Contract WALT, Fixed Commitments, DSRA &amp; IG Food-Processor Tenant Concentration — Super-Engine #84 · 2,190 CANONICAL Fns!!)">Cold Storage</button>
         <button id="open-rng-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="rng-panel" title="Audit Institutional Renewable Natural Gas (RNG), Landfill-Gas (LFG) &amp; Anaerobic-Digestion Biogas + EPA D3 RIN / LCFS / IRA §45Z Project-Finance Models (Biogas scfm×CH4×Recovery×Uptime Physics, 11.727 D3 RINs/MMBtu Conversion, Negative-CI Dairy AD &amp; §45Z Credit Stack, OpEx/CFADS Bridge, Pipeline Interconnect CapEx &amp; LTC, DSCR/LLCR, Gas-Rights Tail Cushion, DSRA &amp; IG Offtaker Concentration — LANDMARK Super-Engine #85 · 2,200 CANONICAL Fns!!)">RNG Biogas</button>
+        <button id="open-district-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="district-panel" title="Audit Institutional District-Energy, Combined-Heat-and-Power (CHP) &amp; Microgrid Concession / Campus Thermal Infrastructure Models (Steam MLbs/hr &amp; Chilled-Water Cooling Tons, Availability >= 97%, Distribution Efficiency >= 85% &amp; CHP >= 75%, Fixed Capacity Share >= 50% &amp; Fuel Pass-Through >= 85%, OpEx/EBITDA/CFADS Bridge, Plant+Piping CapEx &amp; LTC, DSCR/LLCR/DSRA, Concession Tail &amp; Anchor Hospital/University IG Mix — Super-Engine #86 · 2,210 CANONICAL Fns!!)">District Energy</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -6251,6 +6252,37 @@
       </div>
     </section>
 
+    <!-- v21.1.0 (2,210 CANONICAL FUNCTIONS!! · 86th ENTERPRISE SUPER-ENGINE!!): Interactive District-Energy, CHP & Microgrid Concession Drawer -->
+    <section id="district-panel" class="panel district-panel hidden" role="region" aria-label="Institutional District-Energy, CHP &amp; Microgrid Concession Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>District-Energy, CHP &amp; Microgrid Concession Audit</h2>
+          <span id="district-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="district-export-xlsx-btn" class="mini-btn" type="button" disabled>District Energy .xlsx</button>
+          <button id="district-copy-md-btn" class="mini-btn" type="button" disabled>Copy District Memo</button>
+          <button id="close-district-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="district-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Central Plant Availability, Thermal Distribution &amp; CHP Efficiency, Fixed Capacity &amp; Fuel Pass-Through Insulation, OpEx/EBITDA/CFADS Bridge, Piping CapEx &amp; LTC, DSCR/LLCR/DSRA, Concession Tail &amp; Anchor IG Mix</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="district-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -6526,7 +6558,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v21.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v21.1.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

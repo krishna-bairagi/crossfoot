@@ -329,6 +329,7 @@ import {
   type RailcarAbsAuditReport,
   type ColdStorageAuditReport,
   type RngBiogasAuditReport,
+  type DistrictEnergyAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -30571,7 +30572,7 @@ export function exportColdStorageInfraAuditXlsx(
     ["Checks Passed (PASS)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")`, value: report.passCount, styleIdx: 8 } : 0],
     ["Checks Watch (WATCH)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")`, value: report.watchCount, styleIdx: 8 } : 0],
     ["Checks Failed (FAIL)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : 0],
-    ["Overall Verdict", hasChecks ? { formula: `=IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS"))`, value: report.overallStatus } : report.overallStatus],
+    ["Overall Verdict", hasChecks && report.overallStatus !== "INCOMPLETE" ? { formula: `=IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS"))`, value: report.overallStatus } : report.overallStatus],
     ["CMBS DSCR (x)", decCell(m.dscr)],
     ["DSRA Runway (months)", decCell(m.dsraMonths)],
     ["Customer Contract WALT (yrs)", decCell(m.contractWaltYrs)],
@@ -30723,7 +30724,7 @@ export function exportRngBiogasAuditXlsx(
     ["Checks Passed (PASS)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")`, value: report.passCount, styleIdx: 8 } : 0],
     ["Checks Watch (WATCH)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")`, value: report.watchCount, styleIdx: 8 } : 0],
     ["Checks Failed (FAIL)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : 0],
-    ["Overall Verdict", hasChecks ? { formula: `=IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS"))`, value: report.overallStatus } : report.overallStatus],
+    ["Overall Verdict", hasChecks && report.overallStatus !== "INCOMPLETE" ? { formula: `=IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS"))`, value: report.overallStatus } : report.overallStatus],
     ["Project DSCR (x)", decCell(m.dscr)],
     ["Project LLCR (x)", decCell(m.llcr)],
     ["DSRA Runway (months)", decCell(m.dsraMonths)],
@@ -30817,5 +30818,148 @@ export function exportRngBiogasAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_RNG_Biogas", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_RNG_Offtakers", rows: offtakerRows },
+  ]);
+}
+
+/**
+ * Export Crossfoot v21.1.0 Institutional District-Energy, CHP & Microgrid Concession
+ * Project-Finance Audit to live-formula 2-tab `.xlsx` (`_Crossfoot_District_Energy` + `_Crossfoot_District_Customers`).
+ */
+export function exportDistrictEnergyAuditXlsx(
+  report: DistrictEnergyAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional District-Energy, CHP & Microgrid Concession Audit", safeText(`v${report.engineVersion}`)],
+    ["District Energy System / Campus", safeText(engagement?.clientName || report.sourceName)],
+    ["System Type / Period / Currency", safeText(`${m.systemType ?? "UNKNOWN"} · ${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Infrastructure & Thermal Concession Project Finance"}`)],
+    ["District Energy Integrity Score / Verdict", `${m.districtScore}/100 (${m.districtGrade}) · ${report.overallStatus}`],
+    ["Steam (MLbs/hr) / Chilled Water (RT) / CHP (MW) / Availability (%) / Dist Eff (%)", decCell(m.steamCapacityMlbsHr), decCell(m.chilledWaterCapacityTons), decCell(m.chpElectricCapacityMw), pctCell(m.plantAvailabilityPct), pctCell(m.distributionEfficiencyPct)],
+    ["Total Revenue / EBITDA / CFADS / Total CapEx / Senior Debt / LTC (%)", moneyCell(m.totalRevenue), moneyCell(m.ebitda), moneyCell(m.cfads), moneyCell(m.totalProjectCapex), moneyCell(m.seniorDebt), pctCell(m.ltcPct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 14; // 8 meta + 12 summary + 1 check header + 1 = row 22
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Audit Summary Metrics (Live Excel Formulas)", "Value"],
+    ["Total Checks Executed", hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length, styleIdx: 8 } : 0],
+    ["Checks Passed (PASS)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")`, value: report.passCount, styleIdx: 8 } : 0],
+    ["Checks Watch (WATCH)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")`, value: report.watchCount, styleIdx: 8 } : 0],
+    ["Checks Failed (FAIL)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : 0],
+    ["Overall Verdict", hasChecks && report.overallStatus !== "INCOMPLETE" ? { formula: `=IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS"))`, value: report.overallStatus } : report.overallStatus],
+    ["Project DSCR (x)", decCell(m.dscr)],
+    ["Project LLCR (x)", decCell(m.llcr)],
+    ["DSRA Runway (months)", decCell(m.dsraMonths)],
+    ["Customer TSA WALT (yrs)", decCell(m.tsaWaltYrs)],
+    ["IG Customer Mix (%)", pctCell(m.igCustomerSharePct)],
+    [],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = [
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...report.checks.map((ch) => [
+      safeText(ch.id),
+      safeText(ch.category),
+      safeText(ch.title),
+      safeText(ch.expected ?? "—"),
+      safeText(ch.actual ?? "—"),
+      ch.status,
+      safeText(ch.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(ch.detail),
+    ]),
+  ];
+
+  const customerRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot District-Energy Anchor Customer Credit & Concentration Schedule", safeText(`v${report.engineVersion}`)],
+    ["Customer / Campus / Hospital", "Normalized Parent Group", "Credit Rating", "Investment Grade", "Annual Load (MMBtu)", `Annual Revenue (${ccy})`, "Share (%)"],
+  ];
+  if (report.customers.length > 0) {
+    const firstRow = 3;
+    let sumVol = 0;
+    let hasVol = false;
+    let sumRev = 0;
+    let hasRev = false;
+    let sumSh = 0;
+    let hasSh = false;
+    for (const c of report.customers) {
+      if (c.annualThermalMmbtu !== undefined && Number.isFinite(c.annualThermalMmbtu)) {
+        sumVol += c.annualThermalMmbtu;
+        hasVol = true;
+      }
+      if (c.annualRevenue !== undefined && Number.isFinite(c.annualRevenue)) {
+        sumRev += isZeroDec ? Math.round(c.annualRevenue) : c.annualRevenue;
+        hasRev = true;
+      }
+      if (c.sharePct !== undefined && Number.isFinite(c.sharePct)) {
+        sumSh += c.sharePct;
+        hasSh = true;
+      }
+      customerRows.push([
+        safeText(c.customer) || "—",
+        safeText(c.customerGroup) || "—",
+        safeText(c.creditRating ?? "—"),
+        c.isInvestmentGrade === true ? "Yes" : c.isInvestmentGrade === false && c.creditRating !== "NR" ? "No" : "Unrated",
+        decCell(c.annualThermalMmbtu),
+        moneyCell(c.annualRevenue),
+        pctCell(c.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.customers.length - 1;
+    customerRows.push([
+      "Total Scheduled Anchor Customers",
+      "—",
+      "—",
+      "—",
+      hasVol ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumVol, styleIdx: decStyleIdx } : "—",
+      hasRev ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumRev, styleIdx: moneyStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    customerRows.push([
+      "Consolidated Thermal Customer Pool (No Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.annualThermalSalesMmbtu),
+      moneyCell(m.totalRevenue),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_District_Energy", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_District_Customers", rows: customerRows },
   ]);
 }

@@ -194,4 +194,5 @@ export * from "./desalinationWaterEngine.ts";
 export * from "./railcarLeaseAbsEngine.ts";
 export * from "./coldStorageInfraEngine.ts";
 export * from "./rngBiogasEngine.ts";
+export * from "./districtEnergyEngine.ts";
 export * from "./dealRoom.ts";
