@@ -435,6 +435,7 @@
         <button id="open-port-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="port-panel" title="Audit Institutional Intermodal Container-Port, Automated Marine-Terminal &amp; Maritime Concession Project-Finance Models (TEU Capacity/Throughput Utilization 65–92%, STS Quay Crane Productivity >= 28 moves/hr, Berth Draft, Stevedoring/Demurrage/Reefer/Marine Revenue Tie &amp; MAG Share >= 65%, Concession Fee/Labor O&amp;M &amp; CFADS Bridge, Quay/Dredging/STS CapEx &amp; LTC <= 65%, DSCR/LLCR/DSRA, Port Concession Tail &amp; IG Shipping-Line Mix — Super-Engine #91 · 2,260 CANONICAL Fns!!)">Marine Port Terminal</button>
         <button id="open-airport-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="airport-panel" title="Audit Institutional Commercial Airport, Passenger-Terminal PPP &amp; Regulated Aviation-Hub Concession Project-Finance Models (PAX/MPPA Capacity &amp; Utilization 65–95%, O&amp;D Traffic Share >= 55%, Aeronautical/Retail-Duty-Free/Parking/Cargo Revenue Tie &amp; Non-Aero Share >= 35%, Concession Fee/Security O&amp;M &amp; CFADS Bridge, Terminal/Runway/BHS CapEx &amp; LTC <= 65%, DSCR/LLCR/DSRA, Concession Tail &amp; Signatory Airline Mix — Super-Engine #92 · 2,270 CANONICAL Fns!!)">Airport Hub PPP</button>
         <button id="open-tollroad-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="tollroad-panel" title="Audit Institutional Toll-Road, Managed-Lanes, Bridge &amp; Tunnel PPP Highway Concession Project-Finance Models (Lane-km, AADT Traffic, Corridor Util 55–95%, Heavy-Vehicle Mix, ETC Leakage <= 3.5%, Real-Toll/Managed-Lanes/Availability Revenue Tie, Pavement Lifecycle CFADS Bridge, Civil/Bridge/ITS CapEx &amp; LTC <= 68%, DSCR/LLCR/PLCR/DSRA, Concession Tail &amp; Granting Sovereign/DOT Credit Mix — Super-Engine #93 · 2,280 CANONICAL Fns!!)">Toll Road PPP</button>
+        <button id="open-railppp-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="railppp-panel" title="Audit Institutional High-Speed Rail, Urban Metro &amp; Rolling-Stock Availability-Payment PPP Concession Project-Finance Models (Route-km, Ridership, Trainsets, OTP >= 94%, Avail. Deductions <= 2.5%, Farebox/Availability/Track-Access/TOD Tie, Traction/Signaling O&amp;M &amp; Overhaul CFADS Bridge, Tunneling/CBTC/Rolling-Stock CapEx &amp; LTC <= 68%, DSCR/LLCR/DSRA, Concession Tail &amp; Transit Authority Credit Mix — Super-Engine #94 · 2,290 CANONICAL Fns!!)">Rail &amp; Metro PPP</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -6507,6 +6508,37 @@
       </div>
     </section>
 
+    <!-- v21.9.0 (2,290 CANONICAL FUNCTIONS!! · 94th ENTERPRISE SUPER-ENGINE!!): Interactive High-Speed Rail, Urban Metro & Rolling-Stock PPP Concession Drawer -->
+    <section id="railppp-panel" class="panel railppp-panel hidden" role="region" aria-label="Institutional High-Speed Rail, Urban Metro &amp; Rolling-Stock PPP Concession Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>High-Speed Rail, Metro &amp; Rolling-Stock PPP Audit</h2>
+          <span id="railppp-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="railppp-export-xlsx-btn" class="mini-btn" type="button" disabled>Rail PPP Audit .xlsx</button>
+          <button id="railppp-copy-md-btn" class="mini-btn" type="button" disabled>Copy Rail PPP Memo</button>
+          <button id="close-railppp-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="railppp-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Route-km, Ridership, Trainsets, OTP (&gt;= 94%) &amp; Avail. Deductions (&lt;= 2.5%), Farebox/Availability/Track-Access Tie, Traction/Signaling O&amp;M &amp; Overhaul CFADS Bridge, Tunneling/CBTC/Rolling-Stock CapEx &amp; LTC (&lt;= 68%), DSCR/LLCR/DSRA, Concession Tail &amp; Transit Authority Credit Mix</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="railppp-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -6782,7 +6814,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v21.8.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v21.9.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>

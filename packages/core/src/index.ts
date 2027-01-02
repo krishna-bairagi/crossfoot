@@ -202,4 +202,5 @@ export * from "./pumpedHydroLdesEngine.ts";
 export * from "./marinePortTerminalEngine.ts";
 export * from "./airportInfraConcessionEngine.ts";
 export * from "./tollRoadBridgeConcessionEngine.ts";
+export * from "./highSpeedRailTransitEngine.ts";
 export * from "./dealRoom.ts";

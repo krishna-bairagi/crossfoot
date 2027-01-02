@@ -1829,6 +1829,8 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     "COM.MICROSOFT.IMTANH", "COM.MICROSOFT.IMCOTH", "COM.MICROSOFT.IMASIN", "COM.MICROSOFT.IMACOS",
     "COM.MICROSOFT.IMATAN", "COM.MICROSOFT.IMASINH", "COM.MICROSOFT.IMACOSH", "COM.MICROSOFT.IMATANH",
     "COM.MICROSOFT.IMLOG", "COM.MICROSOFT.ROUNDBANK", "COM.MICROSOFT.GAMMA.LN",
+    "COM.MICROSOFT.HALFWIDTH", "COM.MICROSOFT.FULLWIDTH", "COM.MICROSOFT.ISLEAPYEAR",
+    "COM.MICROSOFT.DAYSINMONTH", "COM.MICROSOFT.DAYSINYEAR", "COM.MICROSOFT.WEEKSINYEAR",
     "LEGACY.IMEXP", "LEGACY.IMLN", "LEGACY.IMLOG10", "LEGACY.IMLOG2", "LEGACY.IMSQRT", "LEGACY.IMSIN", "LEGACY.IMCOS", "LEGACY.IMTAN", "LEGACY.IMSINH", "LEGACY.IMCOSH",
     "LEGACY.IMCSC", "LEGACY.IMSEC", "LEGACY.IMCOT", "LEGACY.IMCSCH", "LEGACY.IMSECH", "LEGACY.IMTANH", "LEGACY.IMCOTH", "LEGACY.IMASIN", "LEGACY.IMACOS", "LEGACY.IMATAN",
     "LEGACY.IMASINH", "LEGACY.IMACOSH", "LEGACY.IMATANH", "LEGACY.IMLOG", "LEGACY.HEX2BIN",
@@ -2304,6 +2306,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.IMLOG" ||
       fn === "COM.MICROSOFT.ROUNDBANK" ||
       fn === "COM.MICROSOFT.GAMMA.LN" ||
+      fn === "COM.MICROSOFT.HALFWIDTH" ||
+      fn === "COM.MICROSOFT.FULLWIDTH" ||
+      fn === "COM.MICROSOFT.ISLEAPYEAR" ||
+      fn === "COM.MICROSOFT.DAYSINMONTH" ||
+      fn === "COM.MICROSOFT.DAYSINYEAR" ||
+      fn === "COM.MICROSOFT.WEEKSINYEAR" ||
       fn === "COM.MICROSOFT.F.DIST" ||
       fn === "COM.MICROSOFT.F.DIST.RT" ||
       fn === "COM.MICROSOFT.F.INV" ||
@@ -2378,6 +2386,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.IMLOG" ||
       fn === "COM.MICROSOFT.ROUNDBANK" ||
       fn === "COM.MICROSOFT.GAMMA.LN" ||
+      fn === "COM.MICROSOFT.HALFWIDTH" ||
+      fn === "COM.MICROSOFT.FULLWIDTH" ||
+      fn === "COM.MICROSOFT.ISLEAPYEAR" ||
+      fn === "COM.MICROSOFT.DAYSINMONTH" ||
+      fn === "COM.MICROSOFT.DAYSINYEAR" ||
+      fn === "COM.MICROSOFT.WEEKSINYEAR" ||
       fn === "COM.MICROSOFT.IMSUB" ||
       fn === "COM.MICROSOFT.FACTDOUBLE" ||
       fn === "COM.MICROSOFT.MROUND" ||
@@ -2554,6 +2568,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.IMLOG" ||
       fn === "COM.MICROSOFT.ROUNDBANK" ||
       fn === "COM.MICROSOFT.GAMMA.LN" ||
+      fn === "COM.MICROSOFT.HALFWIDTH" ||
+      fn === "COM.MICROSOFT.FULLWIDTH" ||
+      fn === "COM.MICROSOFT.ISLEAPYEAR" ||
+      fn === "COM.MICROSOFT.DAYSINMONTH" ||
+      fn === "COM.MICROSOFT.DAYSINYEAR" ||
+      fn === "COM.MICROSOFT.WEEKSINYEAR" ||
       fn === "COM.MICROSOFT.CHISQ.TEST" ||
       fn === "COM.MICROSOFT.F.DIST" ||
       fn === "COM.MICROSOFT.F.DIST.RT" ||
@@ -2631,6 +2651,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.IMLOG" ||
       fn === "COM.MICROSOFT.ROUNDBANK" ||
       fn === "COM.MICROSOFT.GAMMA.LN" ||
+      fn === "COM.MICROSOFT.HALFWIDTH" ||
+      fn === "COM.MICROSOFT.FULLWIDTH" ||
+      fn === "COM.MICROSOFT.ISLEAPYEAR" ||
+      fn === "COM.MICROSOFT.DAYSINMONTH" ||
+      fn === "COM.MICROSOFT.DAYSINYEAR" ||
+      fn === "COM.MICROSOFT.WEEKSINYEAR" ||
       fn === "COM.MICROSOFT.IMSUB" ||
       fn === "COM.MICROSOFT.FACTDOUBLE" ||
       fn === "COM.MICROSOFT.MROUND" ||
@@ -2787,6 +2813,12 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
       fn === "COM.MICROSOFT.IMLOG" ||
       fn === "COM.MICROSOFT.ROUNDBANK" ||
       fn === "COM.MICROSOFT.GAMMA.LN" ||
+      fn === "COM.MICROSOFT.HALFWIDTH" ||
+      fn === "COM.MICROSOFT.FULLWIDTH" ||
+      fn === "COM.MICROSOFT.ISLEAPYEAR" ||
+      fn === "COM.MICROSOFT.DAYSINMONTH" ||
+      fn === "COM.MICROSOFT.DAYSINYEAR" ||
+      fn === "COM.MICROSOFT.WEEKSINYEAR" ||
       fn === "COM.MICROSOFT.IMSUB" ||
       fn === "COM.MICROSOFT.FACTDOUBLE" ||
       fn === "COM.MICROSOFT.MROUND" ||
@@ -2904,6 +2936,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     if (isAddStrict3dBroadcast && args.some((a) => has3dRef(a, bcCtx, 0, isAddStrict3dAllCalls, undefined, isV174SkipDynBroadcast))) {
       return { status: "ERROR", errorCode: "#VALUE!" };
     }
+    // RT206-02: Under _arrayContext, multi-area __UNION__ (direct or via defined name) evaluates to #VALUE! for COM.MICROSOFT.* single-pass broadcast functions!
+    if (isV174SkipDynBroadcast && args.some((a) => a.kind === "call" && a.fn === "__UNION__")) {
+      return { status: "ERROR", errorCode: "#VALUE!" };
+    }
     const evaluatedArgs = args.map((a, idx) =>
       idx >= broadcastLimit
         ? ({ status: "OK" as const, value: null } as EvalResult)
@@ -2917,6 +2953,9 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     for (let ai = 0; ai < broadcastLimit; ai++) {
       const r = evaluatedArgs[ai]!;
       if (r.status === "UNSUPPORTED") {
+        if (isV174SkipDynBroadcast && r.reason?.includes("'__UNION__'")) {
+          return { status: "ERROR", errorCode: "#VALUE!" };
+        }
         return { status: "UNSUPPORTED", ...(r.reason ? { reason: r.reason } : {}) };
       }
       if (r.status === "OK" && r.lambda) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -15391,8 +15430,63 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // Both mode=1 (Sunday start) and mode!=1 (ISO-8601 Monday start) anchor Week 1 to the week containing January 4th!
     case "WEEKNUM_OOO":
     case "WEEKNUM_OOO_ADD":
-    case "LEGACY.WEEKNUM_OOO": {
+    case "LEGACY.WEEKNUM_OOO":
+    case "COM.MICROSOFT.WEEKNUM_OOO": {
       if (args.length !== 2) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "COM.MICROSOFT.WEEKNUM_OOO") {
+        if (args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const dRes = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (dRes.status !== "OK") return dRes.status === "ERROR" ? cleanComErr(dRes) : { status: "UNSUPPORTED", ...(dRes.reason ? { reason: dRes.reason } : {}) };
+        if (dRes.value === "") return { status: "ERROR", errorCode: "#VALUE!" };
+        if (typeof dRes.value === "string") {
+          const tr = dRes.value.trim();
+          if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(tr) && !Number.isFinite(Number(tr))) return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const rawDate = parseExcelDateArg(dRes.value);
+        if (Number.isNaN(rawDate)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (!Number.isFinite(rawDate) || rawDate < 1 || rawDate >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
+        const mRes = evalComScalarSinglePass(args[1]!, prep.evalCtx, { allowBoolean: false });
+        if (mRes.status !== "OK") return mRes.status === "ERROR" ? cleanComErr(mRes) : { status: "UNSUPPORTED", ...(mRes.reason ? { reason: mRes.reason } : {}) };
+        const mCn = toComArithNum(mRes.value);
+        if (!mCn.ok) return { status: "ERROR", errorCode: mCn.errorCode };
+        const mode = Math.trunc(mCn.num);
+        const serial = Math.trunc(rawDate);
+        // RT206-05: Shift pre-1900-03-01 Excel serials (+1) past Lotus 1-2-3's phantom 1900-02-29 so Gregorian weekdays match LibreOffice Calc WEEKNUM_OOO!
+        const toGreg = (s: number) => (s < 60 ? s + 1 : s);
+        const adjSer = toGreg(serial);
+        if (mode === 1) {
+          const ymd = excelSerialToYmd(serial);
+          if (!ymd) return { status: "ERROR", errorCode: "#NUM!" };
+          const sunWeek1Start = (yr: number): number | null => {
+            const j4 = ymdToExcelSerial(yr, 1, 4);
+            if (j4 === null) return null;
+            const j4Adj = toGreg(j4);
+            const dow = ((j4Adj + 6) % 7 + 7) % 7;
+            return j4Adj - dow;
+          };
+          const w1Curr = sunWeek1Start(ymd.y);
+          const w1Next = sunWeek1Start(ymd.y + 1);
+          if (w1Curr === null) return { status: "ERROR", errorCode: "#NUM!" };
+          if (w1Next !== null && adjSer >= w1Next) return { status: "OK", value: 1 };
+          if (adjSer < w1Curr) {
+            const w1Prev = sunWeek1Start(ymd.y - 1);
+            if (w1Prev === null) return { status: "ERROR", errorCode: "#NUM!" };
+            return { status: "OK", value: Math.floor((adjSer - w1Prev) / 7) + 1 };
+          }
+          return { status: "OK", value: Math.floor((adjSer - w1Curr) / 7) + 1 };
+        }
+        if (serial < 60) {
+          // Gregorian ISO-8601 week for 1900-01-01..1900-02-28 (1900-01-01 = Monday = ISO Week 1, 1900-01-08 = ISO Week 2!)
+          const dowIso = (((adjSer - 2) % 7) + 7) % 7 + 1; // Mon=1..Sun=7
+          const thuAdj = adjSer + (4 - dowIso);
+          const jan1Adj = toGreg(1); // 2 (1900-01-01)
+          return { status: "OK", value: thuAdj < jan1Adj ? 52 : Math.floor((thuAdj - jan1Adj) / 7) + 1 };
+        }
+        const iso = computeIsoWeekNum(serial);
+        return iso !== null ? { status: "OK", value: iso } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       const isStrictWko = fn === "LEGACY.WEEKNUM_OOO" || fn === "WEEKNUM_OOO_ADD";
       if (isStrictWko && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn === "WEEKNUM_OOO_ADD" && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
@@ -26805,9 +26899,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "ASC_ADD":
     case "HALFWIDTH":
     case "LEGACY.ASC":
-    case "COM.MICROSOFT.ASC": {
+    case "COM.MICROSOFT.ASC":
+    case "COM.MICROSOFT.HALFWIDTH": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "COM.MICROSOFT.ASC") {
+      if (fn === "COM.MICROSOFT.ASC" || fn === "COM.MICROSOFT.HALFWIDTH") {
         if (args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
         const prep = prepareComStatSinglePass(args, ctx);
         if (!prep.ok) return prep.err;
@@ -26829,9 +26924,10 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "JIS_ADD":
     case "FULLWIDTH":
     case "LEGACY.JIS":
-    case "COM.MICROSOFT.JIS": {
+    case "COM.MICROSOFT.JIS":
+    case "COM.MICROSOFT.FULLWIDTH": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
-      if (fn === "COM.MICROSOFT.JIS") {
+      if (fn === "COM.MICROSOFT.JIS" || fn === "COM.MICROSOFT.FULLWIDTH") {
         if (args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
         const prep = prepareComStatSinglePass(args, ctx);
         if (!prep.ok) return prep.err;
@@ -27983,9 +28079,52 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     // --- v3.8.0 + v11.0.0: ODF Binomial range probability B / LEGACY.B ---
     case "B":
     case "B_ADD":
-    case "LEGACY.B": {
+    case "LEGACY.B":
+    case "COM.MICROSOFT.B": {
       // ODF / Calc binomial range probability B(trials, SP, T [, T2]) === BINOM.DIST.RANGE
       if (args.length < 3 || args.length > 4) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "COM.MICROSOFT.B") {
+        if (args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const evs: EvalResult[] = [];
+        for (const a of args) {
+          const ev = evalComScalarSinglePass(a, prep.evalCtx, { allowBoolean: false });
+          if (ev.status !== "OK") return ev.status === "ERROR" ? cleanComErr(ev) : { status: "UNSUPPORTED", ...(ev.reason ? { reason: ev.reason } : {}) };
+          evs.push(ev);
+        }
+        const nCn = toComArithNum(evs[0]!.value);
+        if (!nCn.ok) return { status: "ERROR", errorCode: nCn.errorCode };
+        const pCn = toComArithNum(evs[1]!.value);
+        if (!pCn.ok) return { status: "ERROR", errorCode: pCn.errorCode };
+        const s1Cn = toComArithNum(evs[2]!.value);
+        if (!s1Cn.ok) return { status: "ERROR", errorCode: s1Cn.errorCode };
+        const s2Cn = args.length === 4 ? toComArithNum(evs[3]!.value) : s1Cn;
+        if (!s2Cn.ok) return { status: "ERROR", errorCode: s2Cn.errorCode };
+        if (nCn.num < 0 || s1Cn.num < 0 || s2Cn.num < 0 || s2Cn.num < s1Cn.num || pCn.num < 0 || pCn.num > 1) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const n = Math.trunc(nCn.num);
+        const s1 = Math.trunc(s1Cn.num);
+        const s2 = Math.trunc(s2Cn.num);
+        if (s1 > n || s2 > n || s2 < s1) return { status: "ERROR", errorCode: "#NUM!" };
+        // RT206-01: Enforce safe-integer & 100,000 trials cap matching B / LEGACY.B so k+1===k float64 infinite loop is impossible!
+        if (!Number.isSafeInteger(n) || !Number.isSafeInteger(s1) || !Number.isSafeInteger(s2) || n > 100_000) {
+          return { status: "UNSUPPORTED", reason: "COM.MICROSOFT.B() trials > 100,000 cap." };
+        }
+        if (pCn.num === 0) return { status: "OK", value: s1 === 0 ? 1 : 0 };
+        if (pCn.num === 1) return { status: "OK", value: s2 >= n ? 1 : 0 };
+        const logP = Math.log(pCn.num);
+        const logQ = Math.log1p(-pCn.num);
+        let sum = 0;
+        const lnFactN = gammaLnLanczos(n + 1);
+        for (let k = s1; k <= s2; k++) {
+          const lp = lnFactN - gammaLnLanczos(k + 1) - gammaLnLanczos(n - k + 1) + k * logP + (n - k) * logQ;
+          if (lp > -745) sum += Math.exp(lp);
+        }
+        const out = Math.min(1, Math.max(0, sum));
+        return Number.isFinite(out) ? { status: "OK", value: out } : { status: "ERROR", errorCode: "#NUM!" };
+      }
       const isLegB = fn === "LEGACY.B" || fn === "B_ADD";
       if (fn === "B_ADD" && args.some((a) => has3dRef(a, ctx))) return { status: "ERROR", errorCode: "#VALUE!" };
       if (isLegB) {
@@ -28047,16 +28186,45 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "ISLEAPYEAR":
     case "ISLEAPYEAR_ADD":
     case "LEGACY.ISLEAPYEAR":
+    case "COM.MICROSOFT.ISLEAPYEAR":
     case "DAYSINMONTH":
     case "DAYSINMONTH_ADD":
     case "LEGACY.DAYSINMONTH":
+    case "COM.MICROSOFT.DAYSINMONTH":
     case "DAYSINYEAR":
     case "DAYSINYEAR_ADD":
     case "LEGACY.DAYSINYEAR":
+    case "COM.MICROSOFT.DAYSINYEAR":
     case "WEEKSINYEAR":
     case "WEEKSINYEAR_ADD":
-    case "LEGACY.WEEKSINYEAR": {
+    case "LEGACY.WEEKSINYEAR":
+    case "COM.MICROSOFT.WEEKSINYEAR": {
       if (args.length !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn.startsWith("COM.MICROSOFT.")) {
+        if (args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const r0 = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (r0.status !== "OK") return r0.status === "ERROR" ? cleanComErr(r0) : { status: "UNSUPPORTED", ...(r0.reason ? { reason: r0.reason } : {}) };
+        if (typeof r0.value === "string") {
+          const tr = r0.value.trim();
+          if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(tr) && !Number.isFinite(Number(tr))) return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const ser = parseExcelDateArg(r0.value);
+        if (Number.isNaN(ser)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (!Number.isFinite(ser) || ser < 1 || ser >= 2958466) return { status: "ERROR", errorCode: "#NUM!" };
+        const ymd = excelSerialToYmd(ser);
+        if (!ymd || ymd.y < 1900 || ymd.d < 1) return { status: "ERROR", errorCode: "#NUM!" };
+        const gregLeap = (ymd.y % 4 === 0 && ymd.y % 100 !== 0) || ymd.y % 400 === 0;
+        if (fn === "COM.MICROSOFT.ISLEAPYEAR") return { status: "OK", value: gregLeap };
+        if (fn === "COM.MICROSOFT.DAYSINYEAR") return { status: "OK", value: gregLeap ? 366 : 365 };
+        if (fn === "COM.MICROSOFT.DAYSINMONTH") {
+          const md = [31, gregLeap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+          return { status: "OK", value: md[ymd.m - 1]! };
+        }
+        const jan1Dow = new Date(Date.UTC(ymd.y, 0, 1)).getUTCDay();
+        return { status: "OK", value: jan1Dow === 4 || (gregLeap && jan1Dow === 3) ? 53 : 52 };
+      }
       const isLegacyCal = fn.startsWith("LEGACY.") || fn.endsWith("_ADD");
       if (isLegacyCal && args[0]!.kind === "empty_arg") return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn.endsWith("_ADD") && (args[0]!.kind === "range" || (args[0]!.kind === "name" && resolveAstToRefNode(args[0]!, ctx)?.kind === "range"))) {
@@ -28085,13 +28253,60 @@ function evaluateFunction(fn: string, args: ExprNode[], ctx: EvalContext): EvalR
     case "WEEKS":
     case "WEEKS_ADD":
     case "LEGACY.WEEKS":
+    case "COM.MICROSOFT.WEEKS":
     case "MONTHS":
     case "MONTHS_ADD":
     case "LEGACY.MONTHS":
+    case "COM.MICROSOFT.MONTHS":
     case "YEARS":
     case "YEARS_ADD":
     case "LEGACY.YEARS": {
       if (args.length !== 3) return { status: "ERROR", errorCode: "#VALUE!" };
+      if (fn === "COM.MICROSOFT.WEEKS" || fn === "COM.MICROSOFT.MONTHS") {
+        if (args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
+        const prep = prepareComStatSinglePass(args, ctx);
+        if (!prep.ok) return prep.err;
+        const r0 = evalComScalarSinglePass(args[0]!, prep.evalCtx, { allowBoolean: false });
+        if (r0.status !== "OK") return r0.status === "ERROR" ? cleanComErr(r0) : { status: "UNSUPPORTED", ...(r0.reason ? { reason: r0.reason } : {}) };
+        const r1 = evalComScalarSinglePass(args[1]!, prep.evalCtx, { allowBoolean: false });
+        if (r1.status !== "OK") return r1.status === "ERROR" ? cleanComErr(r1) : { status: "UNSUPPORTED", ...(r1.reason ? { reason: r1.reason } : {}) };
+        const r2 = evalComScalarSinglePass(args[2]!, prep.evalCtx, { allowBoolean: false });
+        if (r2.status !== "OK") return r2.status === "ERROR" ? cleanComErr(r2) : { status: "UNSUPPORTED", ...(r2.reason ? { reason: r2.reason } : {}) };
+        for (const rv of [r0.value, r1.value]) {
+          if (typeof rv === "string") {
+            const tr = rv.trim();
+            if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(tr) && !Number.isFinite(Number(tr))) return { status: "ERROR", errorCode: "#NUM!" };
+          }
+        }
+        const s0 = parseExcelDateArg(r0.value);
+        const s1 = parseExcelDateArg(r1.value);
+        const tpCn = toComArithNum(r2.value);
+        if (!tpCn.ok) return { status: "ERROR", errorCode: tpCn.errorCode };
+        if (Number.isNaN(s0) || Number.isNaN(s1)) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (!Number.isFinite(s0) || !Number.isFinite(s1) || s0 < 1 || s1 < 1 || s0 >= 2958466 || s1 >= 2958466) {
+          return { status: "ERROR", errorCode: "#NUM!" };
+        }
+        const y0 = excelSerialToYmd(s0);
+        const y1 = excelSerialToYmd(s1);
+        if (!y0 || !y1) return { status: "ERROR", errorCode: "#NUM!" };
+        const mode = Math.trunc(tpCn.num);
+        if (mode !== 0 && mode !== 1) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (tpCn.num !== mode) return { status: "ERROR", errorCode: "#VALUE!" };
+        if (fn === "COM.MICROSOFT.WEEKS") {
+          const d0 = Math.trunc(s0);
+          const d1 = Math.trunc(s1);
+          const adj0 = d0 < 60 ? d0 + 1 : d0;
+          const adj1 = d1 < 60 ? d1 + 1 : d1;
+          if (mode === 0) return { status: "OK", value: Math.trunc((adj1 - adj0) / 7) };
+          const mon0 = Math.floor((adj0 - 2) / 7);
+          const mon1 = Math.floor((adj1 - 2) / 7);
+          return { status: "OK", value: mon1 - mon0 };
+        }
+        const calDiff = (y1.y - y0.y) * 12 + (y1.m - y0.m);
+        if (mode === 1) return { status: "OK", value: calDiff };
+        if (s1 >= s0) return { status: "OK", value: calDiff - (y1.d < y0.d ? 1 : 0) };
+        return { status: "OK", value: calDiff + (y1.d > y0.d ? 1 : 0) };
+      }
       const isLegacySpan = fn.startsWith("LEGACY.") || fn.endsWith("_ADD");
       if (isLegacySpan && args.some((a) => a.kind === "empty_arg")) return { status: "ERROR", errorCode: "#VALUE!" };
       if (fn.endsWith("_ADD") && args.some((a) => a.kind === "range" || (a.kind === "name" && resolveAstToRefNode(a, ctx)?.kind === "range"))) return { status: "ERROR", errorCode: "#VALUE!" };
