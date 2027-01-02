@@ -485,6 +485,9 @@ import {
   runAirportInfraConcessionAuditFromXlsx,
   runAirportInfraConcessionAuditFromPdf,
   formatAirportInfraConcessionAuditMarkdown,
+  runTollRoadBridgeAuditFromXlsx,
+  runTollRoadBridgeAuditFromPdf,
+  formatTollRoadBridgeMemoMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -801,6 +804,7 @@ import {
   type PumpedHydroAuditReport,
   type MarinePortAuditReport,
   type AirportAuditReport,
+  type TollRoadAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -1007,6 +1011,7 @@ import {
   exportPumpedHydroLdesAuditXlsx,
   exportMarinePortTerminalAuditXlsx,
   exportAirportInfraConcessionAuditXlsx,
+  exportTollRoadBridgeAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1302,6 +1307,7 @@ interface StudioState {
   hydroReport: PumpedHydroAuditReport | null;
   portReport: MarinePortAuditReport | null;
   airportReport: AirportAuditReport | null;
+  tollRoadReport: TollRoadAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1540,6 +1546,7 @@ const state: StudioState = {
   hydroReport: null,
   portReport: null,
   airportReport: null,
+  tollRoadReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2397,6 +2404,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetPortCopyState();
   state.airportReport = null;
   resetAirportCopyState();
+  state.tollRoadReport = null;
+  resetTollRoadCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2719,6 +2728,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetPortCopyState();
   state.airportReport = null;
   resetAirportCopyState();
+  state.tollRoadReport = null;
+  resetTollRoadCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3344,6 +3355,12 @@ function recomputeReportAndRender(): void {
     else {
       state.airportReport = null;
       resetAirportCopyState();
+    }
+    const tollRoadPanelSolo = document.getElementById("tollroad-panel");
+    if (tollRoadPanelSolo && !tollRoadPanelSolo.classList.contains("hidden")) recomputeAndRenderTollRoadPanel();
+    else {
+      state.tollRoadReport = null;
+      resetTollRoadCopyState();
     }
     return;
   }
@@ -4637,6 +4654,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.airportReport = null;
     resetAirportCopyState();
+  }
+  const tollRoadPanel = document.getElementById("tollroad-panel");
+  if (tollRoadPanel && !tollRoadPanel.classList.contains("hidden")) {
+    recomputeAndRenderTollRoadPanel();
+  } else {
+    state.tollRoadReport = null;
+    resetTollRoadCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5964,6 +5988,8 @@ function resetByodSessionState(): void {
   resetPortCopyState();
   state.airportReport = null;
   resetAirportCopyState();
+  state.tollRoadReport = null;
+  resetTollRoadCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -7026,6 +7052,7 @@ function wireEvents(): void {
       closeHydroPanel();
       closePortPanel();
       closeAirportPanel();
+      closeTollRoadPanel();
       return;
     }
 
@@ -7765,6 +7792,7 @@ function wireEvents(): void {
   wireHydroPanelEvents();
   wirePortPanelEvents();
   wireAirportPanelEvents();
+  wireTollRoadPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -8033,6 +8061,8 @@ function resetAllEngineReportState(): void {
   resetPortCopyState();
   state.airportReport = null;
   resetAirportCopyState();
+  state.tollRoadReport = null;
+  resetTollRoadCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -10876,6 +10906,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (airportGrid) clearChildren(airportGrid);
   const airportTbody = document.getElementById("airport-checks-tbody");
   if (airportTbody) clearChildren(airportTbody);
+  document.getElementById("tollroad-panel")?.classList.add("hidden");
+  document.getElementById("open-tollroad-btn")?.setAttribute("aria-expanded", "false");
+  state.tollRoadReport = null;
+  const tollRoadSummary = document.getElementById("tollroad-summary");
+  if (tollRoadSummary) tollRoadSummary.textContent = "";
+  const tollRoadExpBtn = document.getElementById("tollroad-export-xlsx-btn") as HTMLButtonElement | null;
+  if (tollRoadExpBtn) tollRoadExpBtn.disabled = true;
+  const tollRoadCopyBtn = document.getElementById("tollroad-copy-md-btn") as HTMLButtonElement | null;
+  resetTollRoadCopyState();
+  if (tollRoadCopyBtn) tollRoadCopyBtn.disabled = true;
+  const tollRoadGrid = document.getElementById("tollroad-summary-grid");
+  if (tollRoadGrid) clearChildren(tollRoadGrid);
+  const tollRoadTbody = document.getElementById("tollroad-checks-tbody");
+  if (tollRoadTbody) clearChildren(tollRoadTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -58493,6 +58537,267 @@ function wireAirportPanelEvents(): void {
       if (gen === airportCopyGen) {
         copyMdBtn.textContent = "Copy Airport Memo";
         showErrorBanner("Clipboard write blocked by browser — download Airport Audit .xlsx instead.");
+      }
+    }
+  });
+}
+
+let tollRoadCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let tollRoadCopyGen = 0;
+
+function resetTollRoadCopyState(): void {
+  tollRoadCopyGen++;
+  if (tollRoadCopyTimer) {
+    clearTimeout(tollRoadCopyTimer);
+    tollRoadCopyTimer = null;
+  }
+  const btn = document.getElementById("tollroad-copy-md-btn");
+  if (btn) btn.textContent = "Copy Toll Road Memo";
+}
+
+function closeTollRoadPanel(): void {
+  const panel = document.getElementById("tollroad-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-tollroad-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetTollRoadCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderTollRoadPanel(): void {
+  const summaryEl = document.getElementById("tollroad-summary");
+  const gridEl = document.getElementById("tollroad-summary-grid");
+  const tbody = document.getElementById("tollroad-checks-tbody");
+  const exportBtn = document.getElementById("tollroad-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("tollroad-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetTollRoadCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Toll-Road / Managed-Lanes / Bridge-Tunnel PPP model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.tollRoadReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runTollRoadBridgeAuditFromXlsx(state.xlsxModel, opts)
+    : runTollRoadBridgeAuditFromPdf(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runTollRoadBridgeAuditFromPdf(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.tollRoadReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Toll-Road / Managed-Lanes / Bridge-Tunnel PPP concession schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = (report.currency || "USD").toUpperCase();
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : ccy === "PLN" ? "zł" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number, d = 1) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(d)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const ftx = (v?: number) => (v !== undefined && Number.isFinite(v) ? (v >= 1e6 ? `${(v / 1e6).toFixed(2)}M tx` : `${Math.round(v).toLocaleString("en-US")} tx`) : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Toll Road PPP ${m.tollRoadScore}/100 (${m.tollRoadGrade === "NR" ? "Unrated" : m.tollRoadGrade}) · ${report.overallStatus} · Util ${fp(m.corridorUtilizationPct)} · ETC Leak ${fp(m.etcLeakagePct, 2)} · LTC ${fp(m.ltcPct)} · DSCR ${fx(m.dscr)} · ${report.passCount} Pass · ${report.watchCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: TollRoadAuditReport["checks"]): "PASS" | "WATCH" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WATCH") ? "WATCH" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WATCH" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WATCH" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => (c.category === "Model Integrity" || c.category === "Data Integrity") && c.status !== "PASS");
+  const cPhys = report.checks.filter((c) => c.category === "Traffic & Corridor Physics" || c.category === "Toll & Availability Revenue");
+  const cCap = report.checks.filter((c) => c.category === "Operating Margin & CFADS" || c.category === "CapEx & Leverage");
+  const cDebt = report.checks.filter((c) => c.category === "Debt Service Coverage" || c.category === "Concession Tail & Escalation");
+  const cAuth = report.checks.filter((c) => c.category === "Grantor Credit & Concentration");
+
+  if (cErr.length > 0) {
+    const errFail = cErr.some((c) => c.status === "FAIL");
+    addCard("Formula & Bounds Integrity Gate", errFail ? "FAIL" : "WATCH", [
+      `${cErr.length} integrity check${cErr.length === 1 ? "" : "s"} flagged on Toll-Road PPP sheets`,
+      errFail ? "Toll-road concession closing blocked" : "Stale cached formula cells detected — recalculate workbook",
+    ]);
+  }
+  addCard("Traffic, AADT & Toll Revenue", cardSt(cPhys), [
+    `Lane-km: ${m.corridorLaneKm !== undefined ? m.corridorLaneKm.toFixed(1) : "—"} · AADT: ${m.aadtVehicles !== undefined ? Math.round(m.aadtVehicles).toLocaleString("en-US") : "—"} · Tx: ${ftx(m.annualTransactions)}`,
+    `Rev: ${fm(m.totalRevenue)} · Util: ${fp(m.corridorUtilizationPct)} · ETC Leak: ${fp(m.etcLeakagePct, 2)}`,
+  ]);
+  addCard("EBITDA/CFADS, Civil CapEx & LTC", cardSt(cCap), [
+    `EBITDA: ${fm(m.ebitda)} (${fp(m.ebitdaMarginPct)}) · CFADS: ${fm(m.cfads)}`,
+    `CapEx: ${fm(m.totalProjectCapex)} · Debt: ${fm(m.seniorDebt)} · LTC: ${fp(m.ltcPct)}`,
+  ]);
+  addCard("DSCR/LLCR, DSRA & Concession Tail", cardSt(cDebt), [
+    `DSCR: ${fx(m.dscr)} · LLCR: ${fx(m.llcr)} · DSRA: ${m.dsraMonths !== undefined ? `${m.dsraMonths.toFixed(1)} mos` : "—"}`,
+    `Conc: ${m.concessionLifeYrs !== undefined ? `${m.concessionLifeYrs.toFixed(1)}y` : "—"} vs Debt ${m.debtTenorYrs !== undefined ? `${m.debtTenorYrs.toFixed(1)}y` : "—"} · Escalation: ${fp(m.tollEscalationCpiPct, 2)}`,
+  ]);
+  if (cAuth.length > 0 || report.authorities.length > 0) {
+    addCard("Granting Sovereign/DOT Credit Mix", cardSt(cAuth), [
+      `Authorities: ${report.authorities.length} · IG Mix: ${fp(m.igAuthoritySharePct)}`,
+      `Top Authority Concentration: ${fp(m.maxAuthoritySharePct)}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WATCH", warnLines);
+  }
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.expected ?? "—")));
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.actual ?? "—")));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(`${r.sheet}!${r.address}`)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WATCH" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireTollRoadPanelEvents(): void {
+  const openBtn = document.getElementById("open-tollroad-btn");
+  const closeBtn = document.getElementById("close-tollroad-btn");
+  const panel = document.getElementById("tollroad-panel");
+  const exportXlsxBtn = document.getElementById("tollroad-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("tollroad-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderTollRoadPanel();
+    } else {
+      closeTollRoadPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeTollRoadPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.tollRoadReport) recomputeAndRenderTollRoadPanel();
+    if (!state.tollRoadReport || state.tollRoadReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportTollRoadBridgeAuditXlsx(state.tollRoadReport, state.engagement);
+      const base =
+        state.tollRoadReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "tollroad_ppp";
+      triggerDownload(bytes, `${base}_TollRoad_PPP_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Toll-Road PPP .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.tollRoadReport) recomputeAndRenderTollRoadPanel();
+    if (!state.tollRoadReport || state.tollRoadReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++tollRoadCopyGen;
+    if (tollRoadCopyTimer) {
+      clearTimeout(tollRoadCopyTimer);
+      tollRoadCopyTimer = null;
+    }
+    const md = formatTollRoadBridgeMemoMarkdown(state.tollRoadReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Toll Road Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== tollRoadCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Toll Road Memo ✓";
+      if (tollRoadCopyTimer) clearTimeout(tollRoadCopyTimer);
+      tollRoadCopyTimer = setTimeout(() => {
+        if (gen !== tollRoadCopyGen) return;
+        copyMdBtn.textContent = "Copy Toll Road Memo";
+        tollRoadCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === tollRoadCopyGen) {
+        copyMdBtn.textContent = "Copy Toll Road Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Toll Road Audit .xlsx instead.");
       }
     }
   });

@@ -336,6 +336,7 @@ import {
   type PumpedHydroAuditReport,
   type MarinePortAuditReport,
   type AirportAuditReport,
+  type TollRoadAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -31775,5 +31776,139 @@ export function exportAirportInfraConcessionAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_Airport_Infra", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_Airport_Airlines", rows: carrierRows },
+  ]);
+}
+
+/**
+ * v21.8.0: Export Institutional Toll-Road, Managed-Lanes, Bridge & Tunnel PPP Concession Audit Workbook!
+ * Two-tab binary `.xlsx` (`_Crossfoot_TollRoad_PPP` + `_Crossfoot_TollRoad_Auths`) with live `=COUNTA`/`=COUNTIF`/`=IF`/`=SUM` formulas.
+ */
+export function exportTollRoadBridgeAuditXlsx(
+  report: TollRoadAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Toll-Road, Managed-Lanes, Bridge & Tunnel PPP Audit", safeText(`v${report.engineVersion}`)],
+    ["Highway / Bridge / Tunnel Concession", safeText(engagement?.clientName || report.sourceName)],
+    ["Corridor Type / Period / Currency", safeText(`${m.corridorType ?? "UNKNOWN"} · ${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Surface Transportation & Highway PPP Project Finance"}`)],
+    ["Toll-Road Integrity Score / Verdict", `${m.tollRoadScore}/100 (${m.tollRoadGrade === "NR" ? "Unrated" : m.tollRoadGrade}) · ${report.overallStatus}`],
+    ["Lane-km / AADT / Annual Tx / Util (%) / Heavy Veh (%) / ETC Leakage (%)", decCell(m.corridorLaneKm), decCell(m.aadtVehicles), decCell(m.annualTransactions), pctCell(m.corridorUtilizationPct), pctCell(m.heavyVehicleSharePct), pctCell(m.etcLeakagePct)],
+    ["Total Revenue / EBITDA / CFADS / Total CapEx / Senior Debt / LTC (%)", moneyCell(m.totalRevenue), moneyCell(m.ebitda), moneyCell(m.cfads), moneyCell(m.totalProjectCapex), moneyCell(m.seniorDebt), pctCell(m.ltcPct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 14; // 8 meta + 12 summary + 1 check header + 1 = row 22
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Audit Summary Metrics (Live Excel Formulas)", "Value"],
+    ["Total Checks Executed", hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length, styleIdx: 8 } : 0],
+    ["Checks Passed (PASS)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")`, value: report.passCount, styleIdx: 8 } : 0],
+    ["Checks Watch (WATCH)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")`, value: report.watchCount, styleIdx: 8 } : 0],
+    ["Checks Failed (FAIL)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : 0],
+    ["Overall Verdict", hasChecks && report.overallStatus !== "INCOMPLETE" ? { formula: `=IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS"))`, value: report.overallStatus } : report.overallStatus],
+    ["Project DSCR (x)", decCell(m.dscr)],
+    ["Project LLCR (x)", decCell(m.llcr)],
+    ["DSRA Runway (months)", decCell(m.dsraMonths)],
+    ["Concession Remaining Life (yrs)", decCell(m.concessionLifeYrs)],
+    ["IG Grantor Mix (%)", pctCell(m.igAuthoritySharePct)],
+    [],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = [
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...report.checks.map((ch) => [
+      safeText(ch.id),
+      safeText(ch.category),
+      safeText(ch.title),
+      safeText(ch.expected ?? "—"),
+      safeText(ch.actual ?? "—"),
+      ch.status,
+      safeText(ch.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(ch.detail),
+    ]),
+  ];
+
+  const authRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Toll-Road Granting Authorities & Corridor Schedule", safeText(`v${report.engineVersion}`)],
+    ["Granting Authority / Corridor", "Normalized Authority Group", "Credit Rating", "Investment Grade", "Annual Transactions", `Annual Revenue (${ccy})`, "Share (%)"],
+  ];
+  if (report.authorities.length > 0) {
+    const firstRow = 3;
+    let sumTx = 0;
+    let hasTx = false;
+    let sumRev = 0;
+    let hasRev = false;
+    let sumSh = 0;
+    let hasSh = false;
+    for (const row of report.authorities) {
+      if (row.annualTransactions !== undefined && Number.isFinite(row.annualTransactions)) { sumTx += row.annualTransactions; hasTx = true; }
+      if (row.annualRevenue !== undefined && Number.isFinite(row.annualRevenue)) { sumRev += isZeroDec ? Math.round(row.annualRevenue) : row.annualRevenue; hasRev = true; }
+      if (row.sharePct !== undefined && Number.isFinite(row.sharePct)) { sumSh += row.sharePct; hasSh = true; }
+      authRows.push([
+        safeText(row.authority) || "—",
+        safeText(row.authorityGroup) || "—",
+        safeText(row.creditRating ?? "—"),
+        row.isInvestmentGrade === true ? "Yes" : row.isInvestmentGrade === false && row.creditRating !== "NR" ? "No" : "Unrated",
+        decCell(row.annualTransactions),
+        moneyCell(row.annualRevenue),
+        pctCell(row.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.authorities.length - 1;
+    authRows.push([
+      "Total Scheduled Granting Authorities",
+      "—",
+      "—",
+      "—",
+      hasTx ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumTx, styleIdx: decStyleIdx } : "—",
+      hasRev ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumRev, styleIdx: moneyStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    authRows.push([
+      "Consolidated Highway Corridor Traffic Pool (No Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.annualTransactions),
+      moneyCell(m.totalRevenue),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_TollRoad_PPP", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_TollRoad_Auths", rows: authRows },
   ]);
 }
