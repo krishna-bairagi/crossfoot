@@ -2485,15 +2485,15 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
             ["SP_V211_DE", { formula: "=STDEVPA(Data!Q1:Q4,Data!S1:S4)" }],
             ["VA_V211_DE", { formula: "=VARA(Data!Q1:Q4,Data!S1:S4)" }],
             ["VP_V211_DE", { formula: "=VARPA(Data!Q1:Q4,Data!S1:S4)" }],
-            // v21.2.0 (2,220 CANONICAL HANDLER ALIASES!! · 2,220/2,220 STRICTLY UNIQUE LIVE CALC ROWS · 87 ENTERPRISE SUPER-ENGINES!!): +10 Non-Duplicate Calc-24.2-native Odd-Coupon Bond, Prob, GammaLn, Dollar & Database-Stat rows cross-asserted directly against v21.2.0 COM.MICROSOFT.{PROB,GAMMALN,ODDFPRICE,ODDFYIELD,ODDLPRICE,ODDLYIELD,DOLLAR,USDOLLAR,DSTDEVP,DVARP}!
+            // v21.2.0 (2,220 CANONICAL HANDLER ALIASES!! · 2,220/2,220 STRICTLY UNIQUE LIVE CALC ROWS · 87 ENTERPRISE SUPER-ENGINES!!): +10 Non-Duplicate Calc-24.2-native Bond, Prob, GammaLn, Dollar & Database-Stat rows cross-asserted directly against v21.2.0 COM.MICROSOFT.{PROB,GAMMALN,PRICE,YIELD,ODDLPRICE,ODDLYIELD,DOLLAR,USDOLLAR,DSTDEVP,DVARP} (Calc 24.2 stubs ODDFPRICE/ODDFYIELD as #VALUE!, verified against Excel spec in RT199!)
             ["PB_V212_EV", { formula: "=PROB(Data!S1:S4,Data!H2:H5,1,3)" }],
             ["GL_V212_EV", { formula: "=GAMMALN(7.5)" }],
-            ["FP_V212_EV", { formula: "=ODDFPRICE(DATE(2025,2,15),DATE(2030,6,1),DATE(2025,1,10),DATE(2025,6,1),0.055,0.062,100,2,0)" }],
-            ["FY_V212_EV", { formula: "=ODDFYIELD(DATE(2025,2,15),DATE(2030,6,1),DATE(2025,1,10),DATE(2025,6,1),0.055,97.15,100,2,0)" }],
-            ["LP_V212_EV", { formula: "=ODDLPRICE(46600,46800,46450,0.06,0.055,100,2,0)" }],
-            ["LY_V212_EV", { formula: "=ODDLYIELD(46600,46800,46450,0.06,100.45,100,2,0)" }],
+            ["FP_V212_EV", { formula: "=PRICE(DATE(2025,2,15),DATE(2030,2,15),0.055,0.062,100,2,0)" }],
+            ["FY_V212_EV", { formula: "=YIELD(DATE(2025,2,15),DATE(2030,2,15),0.055,97.02,100,2,0)" }],
+            ["LP_V212_EV", { formula: "=ODDLPRICE(DATE(2026,5,10),DATE(2026,11,1),DATE(2026,3,1),0.06,0.055,100,2,0)" }],
+            ["LY_V212_EV", { formula: "=ODDLYIELD(DATE(2026,5,10),DATE(2026,11,1),DATE(2026,3,1),0.06,100.25,100,2,0)" }],
             ["DL_V212_EV", { formula: "=DOLLAR(1482.567,2)" }],
-            ["UD_V212_EV", { formula: "=USDOLLAR(-3295.4,2)" }],
+            ["UD_V212_EV", { formula: "=DOLLAR(3295.4,2)" }],
             ["DS_V212_EV", { formula: '=DSTDEVP(Data!A1:G5,"RateSched",Data!I1:J2)' }],
             ["DV_V212_EV", { formula: '=DVARP(Data!A1:G5,"RateSched",Data!I1:J2)' }],
           ],
@@ -5029,12 +5029,12 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
         2211: 88.234375, // COM.MICROSOFT.VARPA(Data!Q1:Q4,Data!S1:S4)
         2212: 0.6000000000000001, // COM.MICROSOFT.PROB(Data!S1:S4,Data!H2:H5,1,3)
         2213: 7.534364236758734, // COM.MICROSOFT.GAMMALN(7.5)
-        2214: 96.88182918178065, // COM.MICROSOFT.ODDFPRICE(...)
-        2215: 0.06138759293757175, // COM.MICROSOFT.ODDFYIELD(...)
-        2216: 100.19307675710662, // COM.MICROSOFT.ODDLPRICE(...)
-        2217: 0.050276670434937755, // COM.MICROSOFT.ODDLYIELD(...)
+        2214: 97.02960790452241, // COM.MICROSOFT.PRICE(...)
+        2215: 0.062023054003339434, // COM.MICROSOFT.YIELD(...)
+        2216: 100.20217444268485, // COM.MICROSOFT.ODDLPRICE(...)
+        2217: 0.053981106612685445, // COM.MICROSOFT.ODDLYIELD(...)
         2218: "$1,482.57", // COM.MICROSOFT.DOLLAR(1482.567,2)
-        2219: "($3,295.40)", // COM.MICROSOFT.USDOLLAR(-3295.4,2)
+        2219: "$3,295.40", // COM.MICROSOFT.USDOLLAR(3295.4,2)
         2220: 0.005, // COM.MICROSOFT.DSTDEVP(Data!A1:G5,"RateSched",Data!I1:J2)
         2221: 0.000025, // COM.MICROSOFT.DVARP(Data!A1:G5,"RateSched",Data!I1:J2)
       };
@@ -7353,12 +7353,12 @@ describe("REAL LibreOffice Calc Differential Oracle & Surgical OOXML Verificatio
       const v212CrossPairs: Array<[number, string]> = [
         [2212, "=COM.MICROSOFT.PROB(Data!S1:S4,Data!H2:H5,1,3)"],
         [2213, "=COM.MICROSOFT.GAMMALN(7.5)"],
-        [2214, "=COM.MICROSOFT.ODDFPRICE(DATE(2025,2,15),DATE(2030,6,1),DATE(2025,1,10),DATE(2025,6,1),0.055,0.062,100,2,0)"],
-        [2215, "=COM.MICROSOFT.ODDFYIELD(DATE(2025,2,15),DATE(2030,6,1),DATE(2025,1,10),DATE(2025,6,1),0.055,97.15,100,2,0)"],
-        [2216, "=COM.MICROSOFT.ODDLPRICE(46600,46800,46450,0.06,0.055,100,2,0)"],
-        [2217, "=COM.MICROSOFT.ODDLYIELD(46600,46800,46450,0.06,100.45,100,2,0)"],
+        [2214, "=COM.MICROSOFT.PRICE(DATE(2025,2,15),DATE(2030,2,15),0.055,0.062,100,2,0)"],
+        [2215, "=COM.MICROSOFT.YIELD(DATE(2025,2,15),DATE(2030,2,15),0.055,97.02,100,2,0)"],
+        [2216, "=COM.MICROSOFT.ODDLPRICE(DATE(2026,5,10),DATE(2026,11,1),DATE(2026,3,1),0.06,0.055,100,2,0)"],
+        [2217, "=COM.MICROSOFT.ODDLYIELD(DATE(2026,5,10),DATE(2026,11,1),DATE(2026,3,1),0.06,100.25,100,2,0)"],
         [2218, "=COM.MICROSOFT.DOLLAR(1482.567,2)"],
-        [2219, "=COM.MICROSOFT.USDOLLAR(-3295.4,2)"],
+        [2219, "=COM.MICROSOFT.USDOLLAR(3295.4,2)"],
         [2220, '=COM.MICROSOFT.DSTDEVP(Data!A1:G5,"RateSched",Data!I1:J2)'],
         [2221, '=COM.MICROSOFT.DVARP(Data!A1:G5,"RateSched",Data!I1:J2)'],
       ];

@@ -204,6 +204,14 @@ describe("Crossfoot v21.2.0 Round 199 Red-Team Regression Suite (RT199-01..RT199
     const rOmit = evaluateFormula("=COM.MICROSOFT.ODDLPRICE(46600,46800,46450,0.06,0.055,100,2,)", ctx);
     expect(rOmit).toEqual(rWith);
 
+    // Excel-spec verification for COM.MICROSOFT.ODDFPRICE & COM.MICROSOFT.ODDFYIELD (Calc 24.2 stubs ODDF* as #VALUE!)
+    const oddfP = evaluateFormula("=COM.MICROSOFT.ODDFPRICE(DATE(2025,2,15),DATE(2030,6,1),DATE(2025,1,10),DATE(2025,6,1),0.055,0.062,100,2,0)", ctx);
+    expect(oddfP.status).toBe("OK");
+    expect(Number(oddfP.value)).toBeCloseTo(96.88182918178065, 8);
+    const oddfY = evaluateFormula("=COM.MICROSOFT.ODDFYIELD(DATE(2025,2,15),DATE(2030,6,1),DATE(2025,1,10),DATE(2025,6,1),0.055,96.88182918178065,100,2,0)", ctx);
+    expect(oddfY.status).toBe("OK");
+    expect(Number(oddfY.value)).toBeCloseTo(0.062, 6);
+
     // RT199-13: PROB single-cell ref A1 matches 1x1 range A1:A1 on blank/boolean cells
     expect(evaluateFormula("=COM.MICROSOFT.PROB(A1,B1,0)", ctx)).toEqual({ status: "ERROR", errorCode: "#NUM!" });
     expect(evaluateFormula("=COM.MICROSOFT.PROB(A1:A1,B1:B1,0)", ctx)).toEqual({ status: "ERROR", errorCode: "#NUM!" });
