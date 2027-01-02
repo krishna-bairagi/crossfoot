@@ -476,6 +476,9 @@ import {
   runLeoSpaceInfraAuditFromXlsx,
   runLeoSpaceInfraAuditFromPdf,
   formatLeoSpaceInfraAuditMarkdown,
+  runPumpedHydroLdesAuditFromXlsx,
+  runPumpedHydroLdesAuditFromPdf,
+  formatPumpedHydroLdesAuditMarkdown,
   formatChemUnitMoney,
   buildSaasAuditMemoMarkdown,
   buildSignOffLedgerCsv,
@@ -789,6 +792,7 @@ import {
   type EvChargingAuditReport,
   type WasteToEnergyAuditReport,
   type LeoSpaceAuditReport,
+  type PumpedHydroAuditReport,
   type ReviewerSignOff,
   type RoundingMode,
   type SaasCohortAuditReport,
@@ -992,6 +996,7 @@ import {
   exportEvChargingInfraAuditXlsx,
   exportWasteToEnergyAuditXlsx,
   exportLeoSpaceInfraAuditXlsx,
+  exportPumpedHydroLdesAuditXlsx,
   exportSaasCohortAuditXlsx,
   exportSensitivityXlsx,
   exportSurgicalAuditedXlsx,
@@ -1284,6 +1289,7 @@ interface StudioState {
   evChargeReport: EvChargingAuditReport | null;
   wteReport: WasteToEnergyAuditReport | null;
   leoSpaceReport: LeoSpaceAuditReport | null;
+  hydroReport: PumpedHydroAuditReport | null;
   dealRoomReport: DealRoomDiligenceReport | null;
   activeExcelRiskKind: string | null;
   excelRiskCursor: number;
@@ -1519,6 +1525,7 @@ const state: StudioState = {
   evChargeReport: null,
   wteReport: null,
   leoSpaceReport: null,
+  hydroReport: null,
   dealRoomReport: null,
   activeExcelRiskKind: null,
   excelRiskCursor: 0,
@@ -2370,6 +2377,8 @@ async function switchActiveBinderDoc(idx: number): Promise<void> {
   resetWteCopyState();
   state.leoSpaceReport = null;
   resetLeoSpaceCopyState();
+  state.hydroReport = null;
+  resetHydroCopyState();
   divRecapCopyGen++;
   if (divRecapCopyTimer) {
     clearTimeout(divRecapCopyTimer);
@@ -2686,6 +2695,8 @@ async function loadSamplePack(packId: string, opts?: { preserveBanner?: boolean 
   resetWteCopyState();
   state.leoSpaceReport = null;
   resetLeoSpaceCopyState();
+  state.hydroReport = null;
+  resetHydroCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -3293,6 +3304,12 @@ function recomputeReportAndRender(): void {
     else {
       state.leoSpaceReport = null;
       resetLeoSpaceCopyState();
+    }
+    const hydroPanelSolo = document.getElementById("hydro-panel");
+    if (hydroPanelSolo && !hydroPanelSolo.classList.contains("hidden")) recomputeAndRenderHydroPanel();
+    else {
+      state.hydroReport = null;
+      resetHydroCopyState();
     }
     return;
   }
@@ -4565,6 +4582,13 @@ function recomputeReportAndRender(): void {
   } else {
     state.leoSpaceReport = null;
     resetLeoSpaceCopyState();
+  }
+  const hydroPanel = document.getElementById("hydro-panel");
+  if (hydroPanel && !hydroPanel.classList.contains("hidden")) {
+    recomputeAndRenderHydroPanel();
+  } else {
+    state.hydroReport = null;
+    resetHydroCopyState();
   }
   // RT11-15: Keep #ixbrl-facts-view synced on materiality/rounding/recipe changes!
   if (state.ixbrlResult) {
@@ -5886,6 +5910,8 @@ function resetByodSessionState(): void {
   resetWteCopyState();
   state.leoSpaceReport = null;
   resetLeoSpaceCopyState();
+  state.hydroReport = null;
+  resetHydroCopyState();
   document.getElementById("binder-panel")?.classList.add("hidden");
   document.getElementById("model-diff-panel")?.classList.add("hidden");
   document.getElementById("export-model-diff-xlsx-btn")?.classList.add("hidden");
@@ -6945,6 +6971,7 @@ function wireEvents(): void {
       closeEvChargePanel();
       closeWtePanel();
       closeLeoSpacePanel();
+      closeHydroPanel();
       return;
     }
 
@@ -7681,6 +7708,7 @@ function wireEvents(): void {
   wireEvChargePanelEvents();
   wireWtePanelEvents();
   wireLeoSpacePanelEvents();
+  wireHydroPanelEvents();
   wireDealRoomPanelEvents();
   wireManualSnipDrag();
 }
@@ -7943,6 +7971,8 @@ function resetAllEngineReportState(): void {
   resetWteCopyState();
   state.leoSpaceReport = null;
   resetLeoSpaceCopyState();
+  state.hydroReport = null;
+  resetHydroCopyState();
   state.dealRoomReport = null;
   lastSensWorkbookFileName = "";
 }
@@ -10744,6 +10774,20 @@ function resetEnterpriseDrawersDomPart2(): void {
   if (leoGrid) clearChildren(leoGrid);
   const leoTbody = document.getElementById("leospace-checks-tbody");
   if (leoTbody) clearChildren(leoTbody);
+  document.getElementById("hydro-panel")?.classList.add("hidden");
+  document.getElementById("open-hydro-btn")?.setAttribute("aria-expanded", "false");
+  state.hydroReport = null;
+  const hydroSummary = document.getElementById("hydro-summary");
+  if (hydroSummary) hydroSummary.textContent = "";
+  const hydroExpBtn = document.getElementById("hydro-export-xlsx-btn") as HTMLButtonElement | null;
+  if (hydroExpBtn) hydroExpBtn.disabled = true;
+  const hydroCopyBtn = document.getElementById("hydro-copy-md-btn") as HTMLButtonElement | null;
+  resetHydroCopyState();
+  if (hydroCopyBtn) hydroCopyBtn.disabled = true;
+  const hydroGrid = document.getElementById("hydro-summary-grid");
+  if (hydroGrid) clearChildren(hydroGrid);
+  const hydroTbody = document.getElementById("hydro-checks-tbody");
+  if (hydroTbody) clearChildren(hydroTbody);
   const autoGrid = document.getElementById("auto-summary-grid");
   if (autoGrid) clearChildren(autoGrid);
   const autoTbody = document.getElementById("auto-checks-tbody");
@@ -57579,6 +57623,266 @@ function wireLeoSpacePanelEvents(): void {
       if (gen === leoSpaceCopyGen) {
         copyMdBtn.textContent = "Copy LEO Memo";
         showErrorBanner("Clipboard write blocked by browser — download LEO Audit .xlsx instead.");
+      }
+    }
+  });
+}
+
+let hydroCopyTimer: ReturnType<typeof setTimeout> | null = null;
+let hydroCopyGen = 0;
+
+function resetHydroCopyState(): void {
+  hydroCopyGen++;
+  if (hydroCopyTimer) {
+    clearTimeout(hydroCopyTimer);
+    hydroCopyTimer = null;
+  }
+  const btn = document.getElementById("hydro-copy-md-btn");
+  if (btn) btn.textContent = "Copy Hydro Memo";
+}
+
+function closeHydroPanel(): void {
+  const panel = document.getElementById("hydro-panel");
+  if (panel && !panel.classList.contains("hidden")) {
+    const restoreFocus = document.activeElement instanceof Node && panel.contains(document.activeElement);
+    panel.classList.add("hidden");
+    const openBtn = document.getElementById("open-hydro-btn");
+    openBtn?.setAttribute("aria-expanded", "false");
+    resetHydroCopyState();
+    if (restoreFocus) (openBtn as HTMLButtonElement | null)?.focus();
+  }
+}
+
+function recomputeAndRenderHydroPanel(): void {
+  const summaryEl = document.getElementById("hydro-summary");
+  const gridEl = document.getElementById("hydro-summary-grid");
+  const tbody = document.getElementById("hydro-checks-tbody");
+  const exportBtn = document.getElementById("hydro-export-xlsx-btn") as HTMLButtonElement | null;
+  const copyBtn = document.getElementById("hydro-copy-md-btn") as HTMLButtonElement | null;
+  if (!summaryEl || !gridEl || !tbody) return;
+  resetHydroCopyState();
+  clearChildren(gridEl);
+  clearChildren(tbody);
+
+  const activePdfRaw = state.pdfModel && (state.pdfModel.tables.length > 0 || state.pdfModel.narrativeClaims.length > 0) ? state.pdfModel : undefined;
+  const activePdf = activePdfRaw
+    ? applyTableScaleOverrides(activePdfRaw, state.tableScaleOverrides, state.roundingMode)
+    : undefined;
+  if (!state.xlsxModel && !activePdf) {
+    summaryEl.textContent = "Upload an Excel (.xlsx / .xlsm / .csv / .tsv) or PDF Pumped-Storage Hydropower (PSH) / LDES model first.";
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    state.hydroReport = null;
+    return;
+  }
+
+  const matDollars = Number(state.materialityMicro) / 1_000_000;
+  const matSelectEl = document.getElementById("materiality-select") as HTMLSelectElement | null;
+  const explicitZeroMat = Boolean(matSelectEl && (matSelectEl.value === "custom" || matSelectEl.value === "0") && matDollars === 0);
+  const opts = { materiality: matDollars > 0 ? matDollars : explicitZeroMat ? 0 : undefined };
+  let report = state.xlsxModel
+    ? runPumpedHydroLdesAuditFromXlsx(state.xlsxModel, opts)
+    : runPumpedHydroLdesAuditFromPdf(activePdf!, opts);
+  if (report.overallStatus === "INCOMPLETE" && state.xlsxModel && activePdf) {
+    const pdfRep = runPumpedHydroLdesAuditFromPdf(activePdf, opts);
+    if (pdfRep.overallStatus !== "INCOMPLETE") report = pdfRep;
+  }
+  state.hydroReport = report;
+
+  const cleanUiText = (s: string): string =>
+    s.replace(/[\x00-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "");
+
+  if (report.overallStatus === "INCOMPLETE") {
+    summaryEl.textContent = cleanUiText(report.warnings[0] || "No Pumped-Storage Hydropower (PSH) / LDES concession schedule detected.");
+    if (exportBtn) exportBtn.disabled = true;
+    if (copyBtn) copyBtn.disabled = true;
+    return;
+  }
+  if (exportBtn) exportBtn.disabled = false;
+  if (copyBtn) copyBtn.disabled = false;
+
+  const m = report.metrics;
+  const ccy = (report.currency || "USD").toUpperCase();
+  const ccySym =
+    ccy === "USD" ? "$" : ccy === "EUR" ? "€" : ccy === "GBP" ? "£" : ccy === "JPY" ? "¥" : ccy === "CAD" ? "C$" : ccy === "AUD" ? "A$" : ccy === "NZD" ? "NZ$" : ccy === "HKD" ? "HK$" : ccy === "SGD" ? "S$" : ccy === "INR" ? "₹" : ccy === "KRW" ? "₩" : ccy === "CNY" ? "CN¥" : ccy === "CHF" ? "CHF " : ccy === "BRL" ? "R$" : ccy === "MXN" ? "MX$" : ccy === "TWD" ? "NT$" : ccy === "ZAR" ? "R" : ccy === "PLN" ? "zł" : `${ccy} `;
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const fm = (v?: number) => {
+    if (v === undefined || !Number.isFinite(v)) return "—";
+    const neg = v < 0;
+    const a = Math.abs(v);
+    const body = a >= 1e12 ? `${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(2)}K` : isZeroDec ? Math.round(a).toLocaleString("en-US") : a.toFixed(2);
+    return `${neg ? "-" : ""}${ccySym}${body}`;
+  };
+  const fp = (v?: number, d = 1) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(d)}%` : "—");
+  const fx = (v?: number) => (v !== undefined && Number.isFinite(v) ? `${v.toFixed(2)}x` : "—");
+  const warnSuffix = report.warnings.length > 0 ? ` · ⚠ ${report.warnings.length} note${report.warnings.length === 1 ? "" : "s"}` : "";
+  summaryEl.textContent = `Pumped Hydro ${m.hydroScore}/100 (${m.hydroGrade}) · ${report.overallStatus} · RTE ${fp(m.roundTripEfficiencyPct)} · Avail ${fp(m.turbineAvailabilityPct)} · Contracted ${fp(m.contractedRevenueSharePct)} · LTC ${fp(m.ltcPct)} · DSCR ${fx(m.dscr)} · ${report.passCount} Pass · ${report.watchCount} Watch · ${report.failCount} Fail${warnSuffix}`;
+
+  const cardSt = (list: PumpedHydroAuditReport["checks"]): "PASS" | "WATCH" | "FAIL" | "N/A" =>
+    list.length === 0 ? "N/A" : list.some((c) => c.status === "FAIL") ? "FAIL" : list.some((c) => c.status === "WATCH") ? "WATCH" : "PASS";
+  const addCard = (title: string, status: "PASS" | "WATCH" | "FAIL" | "N/A", lines: string[]) => {
+    const card = el("div", "covenant-card");
+    const head = el("div", "covenant-card-head");
+    head.appendChild(el("strong", "", title));
+    head.appendChild(
+      el(
+        "span",
+        `sev-badge ${status === "FAIL" ? "sev-red" : status === "WATCH" ? "sev-amber" : status === "N/A" ? "" : "sev-green"}`,
+        status,
+      ),
+    );
+    card.appendChild(head);
+    for (const ln of lines) card.appendChild(el("div", "mono-sm", ln));
+    gridEl.appendChild(card);
+  };
+
+  const cErr = report.checks.filter((c) => (c.category === "Model Integrity" || c.category === "Data Integrity") && c.status !== "PASS");
+  const cPhys = report.checks.filter((c) => c.category === "Hydro Reservoir & RTE Physics" || c.category === "Capacity, Tolling & Arbitrage Revenue");
+  const cCap = report.checks.filter((c) => c.category === "Hydro OpEx & CFADS" || c.category === "Civil/Tunneling CapEx & Leverage");
+  const cDebt = report.checks.filter((c) => c.category === "Debt Service Coverage" || c.category === "FERC License & Tolling Tenor");
+  const cOff = report.checks.filter((c) => c.category === "Utility & ISO Credit Mix");
+
+  if (cErr.length > 0) {
+    const errFail = cErr.some((c) => c.status === "FAIL");
+    addCard("Formula & Bounds Integrity Gate", errFail ? "FAIL" : "WATCH", [
+      `${cErr.length} integrity check${cErr.length === 1 ? "" : "s"} flagged on Pumped-Hydro sheets`,
+      errFail ? "Hydro concession closing blocked" : "Stale cached formula cells detected — recalculate workbook",
+    ]);
+  }
+  addCard("Reservoir MW×Hrs, RTE & Revenue", cardSt(cPhys), [
+    `Cap: ${m.installedCapacityMw !== undefined ? `${Math.round(m.installedCapacityMw).toLocaleString("en-US")} MW` : "—"} · Res: ${m.reservoirCapacityMwh !== undefined ? `${(m.reservoirCapacityMwh / 1e3).toFixed(2)} GWh` : "—"} · RTE: ${fp(m.roundTripEfficiencyPct)}`,
+    `Rev: ${fm(m.totalRevenue)} · Avail: ${fp(m.turbineAvailabilityPct)} · Contracted: ${fp(m.contractedRevenueSharePct)}`,
+  ]);
+  addCard("EBITDA/CFADS, Civil CapEx & LTC", cardSt(cCap), [
+    `EBITDA: ${fm(m.ebitda)} (${fp(m.ebitdaMarginPct)}) · CFADS: ${fm(m.cfads)}`,
+    `CapEx: ${fm(m.totalProjectCapex)} · Debt: ${fm(m.seniorDebt)} · LTC: ${fp(m.ltcPct)}`,
+  ]);
+  addCard("DSCR/LLCR, DSRA & FERC Tail", cardSt(cDebt), [
+    `DSCR: ${fx(m.dscr)} · LLCR: ${fx(m.llcr)} · DSRA: ${m.dsraMonths !== undefined ? `${m.dsraMonths.toFixed(1)} mos` : "—"}`,
+    `FERC: ${m.fercLicenseLifeYrs !== undefined ? `${m.fercLicenseLifeYrs.toFixed(1)}y` : "—"} vs Debt ${m.debtTenorYrs !== undefined ? `${m.debtTenorYrs.toFixed(1)}y` : "—"} · WALT: ${m.tollingWaltYrs !== undefined ? `${m.tollingWaltYrs.toFixed(1)}y` : "—"}`,
+  ]);
+  if (cOff.length > 0 || report.offtakers.length > 0) {
+    addCard("Regulated Utility & ISO Mix", cardSt(cOff), [
+      `Offtakers: ${report.offtakers.length} · IG Mix: ${fp(m.igOfftakerSharePct)}`,
+      `Top Utility: ${fp(m.maxOfftakerSharePct)}${m.maxOfftakerName ? ` (${cleanUiText(m.maxOfftakerName)})` : ""}`,
+    ]);
+  }
+  if (report.warnings.length > 0) {
+    const warnLines = report.warnings.slice(0, 4).map(cleanUiText);
+    if (report.warnings.length > 4) warnLines.push(`(+${report.warnings.length - 4} more note${report.warnings.length - 4 === 1 ? "" : "s"})`);
+    addCard("Audit Scope Notes", "WATCH", warnLines);
+  }
+
+  const validSheetNames = new Set((state.xlsxModel?.sheets ?? []).map((s) => s.name.toLowerCase()));
+  for (const c of report.checks) {
+    const tr = el("tr");
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.id)));
+    const tdDesc = el("td");
+    tdDesc.appendChild(el("div", "fw-600", cleanUiText(c.title)));
+    tdDesc.appendChild(el("div", "mono-sm muted", cleanUiText(c.detail)));
+    tr.appendChild(tdDesc);
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.expected ?? "—")));
+    tr.appendChild(el("td", "mono-sm", cleanUiText(c.actual ?? "—")));
+    const tdRefs = el("td");
+    const seenRefKeys = new Set<string>();
+    const uniqRefs = c.refs.filter((r) => {
+      const k = `${r.sheet}!${r.address}`;
+      if (seenRefKeys.has(k)) return false;
+      seenRefKeys.add(k);
+      return true;
+    });
+    if (uniqRefs.length === 0) {
+      tdRefs.appendChild(el("span", "mono-sm muted", "—"));
+    } else {
+      uniqRefs.forEach((r, idx) => {
+        if (idx > 0) tdRefs.appendChild(document.createTextNode(" "));
+        if (validSheetNames.has(r.sheet.toLowerCase())) {
+          const btn = el("button", "cell-jump-btn mono-sm", cleanUiText(`${r.sheet}!${r.address}`));
+          btn.type = "button";
+          btn.addEventListener("click", () => jumpToWorkbookCell(r.sheet, r.address));
+          tdRefs.appendChild(btn);
+        } else {
+          tdRefs.appendChild(el("span", "mono-sm muted", cleanUiText(`${r.sheet}!${r.address}`)));
+        }
+      });
+    }
+    tr.appendChild(tdRefs);
+    const tdSt = el("td");
+    tdSt.appendChild(
+      el(
+        "span",
+        `sev-badge ${c.status === "FAIL" ? "sev-red" : c.status === "WATCH" ? "sev-amber" : "sev-green"}`,
+        c.status,
+      ),
+    );
+    tr.appendChild(tdSt);
+    tbody.appendChild(tr);
+  }
+}
+
+function wireHydroPanelEvents(): void {
+  const openBtn = document.getElementById("open-hydro-btn");
+  const closeBtn = document.getElementById("close-hydro-btn");
+  const panel = document.getElementById("hydro-panel");
+  const exportXlsxBtn = document.getElementById("hydro-export-xlsx-btn");
+  const copyMdBtn = document.getElementById("hydro-copy-md-btn");
+
+  openBtn?.addEventListener("click", () => {
+    if (!panel) return;
+    const isHidden = panel.classList.contains("hidden");
+    if (isHidden) {
+      panel.classList.remove("hidden");
+      openBtn.setAttribute("aria-expanded", "true");
+      recomputeAndRenderHydroPanel();
+    } else {
+      closeHydroPanel();
+    }
+  });
+  closeBtn?.addEventListener("click", () => closeHydroPanel());
+
+  exportXlsxBtn?.addEventListener("click", () => {
+    if (!state.hydroReport) recomputeAndRenderHydroPanel();
+    if (!state.hydroReport || state.hydroReport.overallStatus === "INCOMPLETE") return;
+    try {
+      const bytes = exportPumpedHydroLdesAuditXlsx(state.hydroReport, state.engagement);
+      const base =
+        state.hydroReport.sourceName
+          .replace(/\.(?:xlsx|xlsm|csv|tsv|pdf)$/i, "")
+          .replace(/[^A-Za-z0-9._-]+/g, "_")
+          .replace(/^\.+/, "")
+          .slice(0, 48) || "pumped_hydro";
+      triggerDownload(bytes, `${base}_Pumped_Hydro_Audit.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    } catch (err) {
+      showErrorBanner(`Pumped Hydro .xlsx export failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  copyMdBtn?.addEventListener("click", async () => {
+    if (!state.hydroReport) recomputeAndRenderHydroPanel();
+    if (!state.hydroReport || state.hydroReport.overallStatus === "INCOMPLETE") return;
+    const gen = ++hydroCopyGen;
+    if (hydroCopyTimer) {
+      clearTimeout(hydroCopyTimer);
+      hydroCopyTimer = null;
+    }
+    const md = formatPumpedHydroLdesAuditMarkdown(state.hydroReport)
+      .replace(/\r\n?/g, "\n")
+      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "?");
+    copyMdBtn.textContent = "Copy Hydro Memo";
+    try {
+      await navigator.clipboard.writeText(md);
+      if (gen !== hydroCopyGen || panel?.classList.contains("hidden")) return;
+      copyMdBtn.textContent = "Copied Hydro Memo ✓";
+      if (hydroCopyTimer) clearTimeout(hydroCopyTimer);
+      hydroCopyTimer = setTimeout(() => {
+        if (gen !== hydroCopyGen) return;
+        copyMdBtn.textContent = "Copy Hydro Memo";
+        hydroCopyTimer = null;
+      }, 2000);
+    } catch {
+      if (gen === hydroCopyGen) {
+        copyMdBtn.textContent = "Copy Hydro Memo";
+        showErrorBanner("Clipboard write blocked by browser — download Hydro Audit .xlsx instead.");
       }
     }
   });

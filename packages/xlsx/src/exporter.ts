@@ -333,6 +333,7 @@ import {
   type EvChargingAuditReport,
   type WasteToEnergyAuditReport,
   type LeoSpaceAuditReport,
+  type PumpedHydroAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -31369,5 +31370,140 @@ export function exportLeoSpaceInfraAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_LEO_Space_Infra", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_LEO_Offtakers", rows: offRows },
+  ]);
+}
+
+/**
+ * Export LANDMARK Crossfoot v21.5.0 Institutional Pumped-Storage Hydropower (PSH) &
+ * LDES Concession Audit to live-formula 2-tab `.xlsx`
+ * (`_Crossfoot_Pumped_Hydro` + `_Crossfoot_Hydro_Offtakers`).
+ */
+export function exportPumpedHydroLdesAuditXlsx(
+  report: PumpedHydroAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional Pumped-Storage Hydropower (PSH) & LDES Audit", safeText(`v${report.engineVersion}`)],
+    ["Hydro / LDES Concession", safeText(engagement?.clientName || report.sourceName)],
+    ["Facility Type / Period / Currency", safeText(`${m.facilityType ?? "UNKNOWN"} · ${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Hydropower & Long-Duration Storage Project Finance"}`)],
+    ["Pumped-Hydro Integrity Score / Verdict", `${m.hydroScore}/100 (${m.hydroGrade}) · ${report.overallStatus}`],
+    ["Capacity (MW) / Duration (h) / Reservoir (MWh) / RTE (%) / Avail (%)", decCell(m.installedCapacityMw), decCell(m.storageDurationHours), decCell(m.reservoirCapacityMwh), pctCell(m.roundTripEfficiencyPct), pctCell(m.turbineAvailabilityPct)],
+    ["Total Revenue / EBITDA / CFADS / Total CapEx / Senior Debt / LTC (%)", moneyCell(m.totalRevenue), moneyCell(m.ebitda), moneyCell(m.cfads), moneyCell(m.totalProjectCapex), moneyCell(m.seniorDebt), pctCell(m.ltcPct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 14; // 8 meta + 12 summary + 1 check header + 1 = row 22
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Audit Summary Metrics (Live Excel Formulas)", "Value"],
+    ["Total Checks Executed", hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length, styleIdx: 8 } : 0],
+    ["Checks Passed (PASS)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")`, value: report.passCount, styleIdx: 8 } : 0],
+    ["Checks Watch (WATCH)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")`, value: report.watchCount, styleIdx: 8 } : 0],
+    ["Checks Failed (FAIL)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : 0],
+    ["Overall Verdict", hasChecks && report.overallStatus !== "INCOMPLETE" ? { formula: `=IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS"))`, value: report.overallStatus } : report.overallStatus],
+    ["Project DSCR (x)", decCell(m.dscr)],
+    ["Project LLCR (x)", decCell(m.llcr)],
+    ["DSRA Runway (months)", decCell(m.dsraMonths)],
+    ["Tolling / PPA WALT (yrs)", decCell(m.tollingWaltYrs)],
+    ["IG Utility/ISO Mix (%)", pctCell(m.igOfftakerSharePct)],
+    [],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = [
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...report.checks.map((ch) => [
+      safeText(ch.id),
+      safeText(ch.category),
+      safeText(ch.title),
+      safeText(ch.expected ?? "—"),
+      safeText(ch.actual ?? "—"),
+      ch.status,
+      safeText(ch.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(ch.detail),
+    ]),
+  ];
+
+  const offRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Pumped-Hydro / LDES Utility & ISO Offtaker Credit Schedule", safeText(`v${report.engineVersion}`)],
+    ["Utility / ISO Offtaker", "Normalized Parent Group", "Credit Rating", "Investment Grade", "Contracted MW", `Annual Revenue (${ccy})`, "Share (%)"],
+  ];
+  if (report.offtakers.length > 0) {
+    const firstRow = 3;
+    let sumMw = 0;
+    let hasMw = false;
+    let sumRev = 0;
+    let hasRev = false;
+    let sumSh = 0;
+    let hasSh = false;
+    for (const row of report.offtakers) {
+      if (row.contractedMw !== undefined && Number.isFinite(row.contractedMw)) { sumMw += row.contractedMw; hasMw = true; }
+      if (row.annualRevenue !== undefined && Number.isFinite(row.annualRevenue)) { sumRev += isZeroDec ? Math.round(row.annualRevenue) : row.annualRevenue; hasRev = true; }
+      if (row.sharePct !== undefined && Number.isFinite(row.sharePct)) { sumSh += row.sharePct; hasSh = true; }
+      offRows.push([
+        safeText(row.offtaker) || "—",
+        safeText(row.offtakerGroup) || "—",
+        safeText(row.creditRating ?? "—"),
+        row.isInvestmentGrade === true ? "Yes" : row.isInvestmentGrade === false && row.creditRating !== "NR" ? "No" : "Unrated",
+        decCell(row.contractedMw),
+        moneyCell(row.annualRevenue),
+        pctCell(row.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.offtakers.length - 1;
+    offRows.push([
+      "Total Scheduled Utility/ISO Offtakers",
+      "—",
+      "—",
+      "—",
+      hasMw ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumMw, styleIdx: decStyleIdx } : "—",
+      hasRev ? { formula: `=SUM(F${firstRow}:F${lastRow})`, value: sumRev, styleIdx: moneyStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    offRows.push([
+      "Consolidated Hydro Capacity Pool (No Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.installedCapacityMw),
+      moneyCell(m.totalRevenue),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_Pumped_Hydro", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_Hydro_Offtakers", rows: offRows },
   ]);
 }
