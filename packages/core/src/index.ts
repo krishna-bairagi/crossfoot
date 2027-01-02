@@ -193,4 +193,5 @@ export * from "./dacCarbonRemovalEngine.ts";
 export * from "./desalinationWaterEngine.ts";
 export * from "./railcarLeaseAbsEngine.ts";
 export * from "./coldStorageInfraEngine.ts";
+export * from "./rngBiogasEngine.ts";
 export * from "./dealRoom.ts";

@@ -328,6 +328,7 @@ import {
   type DesalAuditReport,
   type RailcarAbsAuditReport,
   type ColdStorageAuditReport,
+  type RngBiogasAuditReport,
   type SaasCohortAuditReport,
   type EngagementMetadata,
   type ForensicAuditReport,
@@ -30664,5 +30665,157 @@ export function exportColdStorageInfraAuditXlsx(
   return buildCleanXlsxBytes([
     { name: "_Crossfoot_ColdStorage", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
     { name: "_Crossfoot_CS_Tenants", rows: tenantRows },
+  ]);
+}
+
+/**
+ * Export Crossfoot LANDMARK v21.0.0 Institutional RNG, Landfill-Gas & Anaerobic-Digestion Biogas
+ * Project-Finance Audit to live-formula 2-tab `.xlsx` (`_Crossfoot_RNG_Biogas` + `_Crossfoot_RNG_Offtakers`).
+ */
+export function exportRngBiogasAuditXlsx(
+  report: RngBiogasAuditReport,
+  engagement?: EngagementMetadata,
+): Uint8Array {
+  const safeText = (v: unknown): string => {
+    const clean = String(v ?? "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, " ")
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00AD\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 32_760);
+    return /^[=+\-@\t\r]/.test(clean) ? `'${clean}` : clean;
+  };
+  const ccy = report.currency || "USD";
+  const isZeroDec = ccy === "JPY" || ccy === "KRW";
+  const moneyStyleIdx = ccy === "USD" ? 7 : isZeroDec ? 8 : 5;
+  const pctStyleIdx = 4;
+  const decStyleIdx = 5;
+  const rateStyleIdx = ccy === "USD" ? 7 : isZeroDec ? moneyStyleIdx : decStyleIdx;
+
+  const moneyCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: moneyStyleIdx } : "—";
+  const rateCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: isZeroDec ? Math.round(v) : v, styleIdx: rateStyleIdx } : "—";
+  const pctCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v / 100, styleIdx: pctStyleIdx } : "—";
+  const decCell = (v: number | undefined): SimpleSheetInput["rows"][number][number] =>
+    v !== undefined && Number.isFinite(v) ? { value: v, styleIdx: decStyleIdx } : "—";
+
+  const m = report.metrics;
+  const metaRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot Institutional RNG, Landfill-Gas & Biogas Project-Finance Audit", safeText(`v${report.engineVersion}`)],
+    ["RNG Project / Portfolio", safeText(engagement?.clientName || report.sourceName)],
+    ["Pathway / Period / Currency", safeText(`${m.feedstockPathway ?? "UNKNOWN"} · ${engagement?.engagementPeriod || report.periodLabel} (${ccy})`)],
+    ["Prepared By / Reviewer", safeText(`${engagement?.preparedBy || "Crossfoot Engine"} / ${engagement?.reviewer || "Clean Fuels & Energy Transition Project Finance"}`)],
+    ["RNG Biogas Integrity Score / Verdict", `${m.rngScore}/100 (${m.rngGrade}) · ${report.overallStatus}`],
+    ["Annual RNG Output (MMBtu) / Uptime (%) / CI (gCO2e/MJ) / Annual D3 RINs", decCell(m.annualRngMmbtu), pctCell(m.plantUptimePct), decCell(m.carbonIntensityGco2Mj), decCell(m.annualD3Rins)],
+    ["Total Revenue / EBITDA / CFADS / Total CapEx / Senior Debt / LTC (%)", moneyCell(m.totalRevenue), moneyCell(m.ebitda), moneyCell(m.cfads), moneyCell(m.totalProjectCapex), moneyCell(m.seniorDebt), pctCell(m.ltcPct)],
+    [],
+  ];
+
+  const firstCheckRow = metaRows.length + 14; // 8 meta + 12 summary + 1 check header + 1 = row 22
+  const lastCheckRow = Math.max(firstCheckRow, firstCheckRow + report.checks.length - 1);
+  const hasChecks = report.checks.length > 0;
+
+  const summaryRows: SimpleSheetInput["rows"] = [
+    ["Audit Summary Metrics (Live Excel Formulas)", "Value"],
+    ["Total Checks Executed", hasChecks ? { formula: `=COUNTA(A${firstCheckRow}:A${lastCheckRow})`, value: report.checks.length, styleIdx: 8 } : 0],
+    ["Checks Passed (PASS)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"PASS")`, value: report.passCount, styleIdx: 8 } : 0],
+    ["Checks Watch (WATCH)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"WATCH")`, value: report.watchCount, styleIdx: 8 } : 0],
+    ["Checks Failed (FAIL)", hasChecks ? { formula: `=COUNTIF(F${firstCheckRow}:F${lastCheckRow},"FAIL")`, value: report.failCount, styleIdx: 8 } : 0],
+    ["Overall Verdict", hasChecks ? { formula: `=IF(B13>0,"FAIL",IF(B12>0,"WATCH","PASS"))`, value: report.overallStatus } : report.overallStatus],
+    ["Project DSCR (x)", decCell(m.dscr)],
+    ["Project LLCR (x)", decCell(m.llcr)],
+    ["DSRA Runway (months)", decCell(m.dsraMonths)],
+    ["Fixed-Price Offtake WALT (yrs)", decCell(m.offtakeWaltYrs)],
+    ["IG Offtaker Mix (%)", pctCell(m.igOfftakerSharePct)],
+    [],
+  ];
+
+  const checkRows: SimpleSheetInput["rows"] = [
+    ["Check ID", "Category", "Audit Proof", "Expected", "Actual", "Status", "Cells", "Detail"],
+    ...report.checks.map((ch) => [
+      safeText(ch.id),
+      safeText(ch.category),
+      safeText(ch.title),
+      safeText(ch.expected ?? "—"),
+      safeText(ch.actual ?? "—"),
+      ch.status,
+      safeText(ch.refs.map((r) => `${r.sheet}!${r.address}`).join(", ") || "—"),
+      safeText(ch.detail),
+    ]),
+  ];
+
+  const offtakerRows: SimpleSheetInput["rows"] = [
+    ["Crossfoot RNG Offtaker Credit & Concentration Schedule", safeText(`v${report.engineVersion}`)],
+    ["Offtaker / Utility / Dispensing Partner", "Normalized Parent Group", "Credit Rating", "Investment Grade", "Annual Volume (MMBtu)", `Contract Price (${ccy}/MMBtu)`, "Share (%)"],
+  ];
+  if (report.offtakers.length > 0) {
+    const firstRow = 3;
+    let sumVol = 0;
+    let hasVol = false;
+    let sumPriceW = 0;
+    let allPrice = true;
+    let sumSh = 0;
+    let hasSh = false;
+    for (const o of report.offtakers) {
+      if (o.annualMmbtu !== undefined && Number.isFinite(o.annualMmbtu)) {
+        sumVol += o.annualMmbtu;
+        hasVol = true;
+      } else {
+        allPrice = false;
+      }
+      if (o.contractPricePerMmbtu !== undefined && Number.isFinite(o.contractPricePerMmbtu)) {
+        if (o.annualMmbtu !== undefined && Number.isFinite(o.annualMmbtu)) {
+          sumPriceW += o.annualMmbtu * (isZeroDec ? Math.round(o.contractPricePerMmbtu) : o.contractPricePerMmbtu);
+        }
+      } else {
+        allPrice = false;
+      }
+      if (o.sharePct !== undefined && Number.isFinite(o.sharePct)) {
+        sumSh += o.sharePct;
+        hasSh = true;
+      }
+      offtakerRows.push([
+        safeText(o.offtaker) || "—",
+        safeText(o.offtakerGroup) || "—",
+        safeText(o.creditRating ?? "—"),
+        o.isInvestmentGrade === true ? "Yes" : o.isInvestmentGrade === false ? "No" : "Unrated",
+        decCell(o.annualMmbtu),
+        rateCell(o.contractPricePerMmbtu),
+        pctCell(o.sharePct),
+      ]);
+    }
+    const lastRow = firstRow + report.offtakers.length - 1;
+    const waPrice = hasVol && allPrice && sumVol > 0 ? sumPriceW / sumVol : undefined;
+    offtakerRows.push([
+      "Total Scheduled RNG Offtakers",
+      "—",
+      "—",
+      "—",
+      hasVol ? { formula: `=SUM(E${firstRow}:E${lastRow})`, value: sumVol, styleIdx: decStyleIdx } : "—",
+      waPrice !== undefined ? { formula: `=SUMPRODUCT(E${firstRow}:E${lastRow},F${firstRow}:F${lastRow})/SUM(E${firstRow}:E${lastRow})`, value: waPrice, styleIdx: rateStyleIdx } : "—",
+      hasSh ? { formula: `=SUM(G${firstRow}:G${lastRow})`, value: sumSh / 100, styleIdx: pctStyleIdx } : "—",
+    ]);
+  } else {
+    offtakerRows.push([
+      "Consolidated RNG Offtake Pool (No Schedule)",
+      "—",
+      "—",
+      "—",
+      decCell(m.annualRngMmbtu),
+      rateCell(m.commodityGasPricePerMmbtu),
+      "—",
+    ]);
+  }
+
+  const warningRows: SimpleSheetInput["rows"] =
+    report.warnings.length > 0
+      ? [[], ["Warnings / Scope Notes", "Detail"], ...report.warnings.map((w, i) => [`WARN-${i + 1}`, safeText(w)])]
+      : [];
+
+  return buildCleanXlsxBytes([
+    { name: "_Crossfoot_RNG_Biogas", rows: [...metaRows, ...summaryRows, ...checkRows, ...warningRows] },
+    { name: "_Crossfoot_RNG_Offtakers", rows: offtakerRows },
   ]);
 }

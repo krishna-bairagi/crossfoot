@@ -426,6 +426,7 @@
         <button id="open-desal-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="desal-panel" title="Audit Institutional Desalination (SWRO) &amp; Water-Reclamation IWP/WPA Project-Finance Models (SWRO Nameplate m³/d &amp; MIGD, Availability >= 95% &amp; Mm³/yr Mass-Balance, Specific Energy SEC kWh/m³ Osmotic Floor &amp; Membrane Recovery 40-55%, EPC+Marine CapEx, WPA Two-Part Tariff Capacity >= 55% + Variable Revenue, CFADS, Sources=Uses &amp; LTC, DSCR/LLCR/DSRA, WPA Concession Tail &amp; Sovereign Water Authority IG Mix — Super-Engine #82 · 2,170 CANONICAL Fns!!)">Desalination IWP</button>
         <button id="open-railcar-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="railcar-panel" title="Audit Institutional Railcar, Intermodal Container &amp; Freight-Rolling-Stock Operating-Lease ABS Models (Fleet Utilization >= 92%, AAR Rule 88 Age &amp; Useful Life, Appraised Fleet Value AFV &amp; Lease Revenue Tie, Full-Service Maint &amp; HM-201 Reserve to NCF Bridge, Class A/B Tranche Sum, Senior/Total LTV &amp; OC, ABS DSCR Cash-Trap/Rapid-Amort Triggers, 9-Month Liquidity Reserve LRA, Lease WALT &amp; IG Lessee Mix — Super-Engine #83 · 2,180 CANONICAL Fns!!)">Railcar ABS</button>
         <button id="open-coldstorage-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="coldstorage-panel" title="Audit Institutional Cold-Storage, Automated Logistics &amp; Refrigerated Warehouse CMBS / Infrastructure Models (Pallet Rollforward &amp; Economic Occupancy >= 82%, Storage Rent &amp; Handling Revenue Tie, Refrigeration kWh/Pallet Intensity &amp; NOI/AFFO Bridge, Appraised Cap Rate, LTV <= 65% &amp; Debt Yield >= 9.5%, CMBS DSCR >= 1.45x, Contract WALT, Fixed Commitments, DSRA &amp; IG Food-Processor Tenant Concentration — Super-Engine #84 · 2,190 CANONICAL Fns!!)">Cold Storage</button>
+        <button id="open-rng-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="rng-panel" title="Audit Institutional Renewable Natural Gas (RNG), Landfill-Gas (LFG) &amp; Anaerobic-Digestion Biogas + EPA D3 RIN / LCFS / IRA §45Z Project-Finance Models (Biogas scfm×CH4×Recovery×Uptime Physics, 11.727 D3 RINs/MMBtu Conversion, Negative-CI Dairy AD &amp; §45Z Credit Stack, OpEx/CFADS Bridge, Pipeline Interconnect CapEx &amp; LTC, DSCR/LLCR, Gas-Rights Tail Cushion, DSRA &amp; IG Offtaker Concentration — LANDMARK Super-Engine #85 · 2,200 CANONICAL Fns!!)">RNG Biogas</button>
         <button id="open-dealroom-btn" class="mini-btn" type="button" aria-expanded="false" aria-controls="dealroom-panel" title="Run Unified 100-Pillar Institutional IC Deal-Room Diligence Suite &amp; Composite Score">IC Deal-Room Suite</button>
         <button id="open-model-diff-btn" class="mini-btn" type="button" title="Compare Excel Model v1 vs v2 cell-by-cell & formula-by-formula">Excel v1 vs v2 Diff</button>
         <button id="rollover-btn" class="mini-btn hidden" type="button">Compare Prior Q3 (Rollover)</button>
@@ -6219,6 +6220,37 @@
       </div>
     </section>
 
+    <!-- LANDMARK v21.0.0 (2,200 CANONICAL FUNCTIONS!! · 85th ENTERPRISE SUPER-ENGINE!!): Interactive RNG, Landfill-Gas & Biogas Project-Finance Drawer -->
+    <section id="rng-panel" class="panel rng-panel hidden" role="region" aria-label="Institutional Renewable Natural Gas (RNG) &amp; Biogas Project-Finance Audit">
+      <div class="panel-head">
+        <div class="pane-controls">
+          <h2>RNG, Landfill-Gas &amp; Biogas + EPA D3 RIN / §45Z Audit</h2>
+          <span id="rng-summary" class="mono-sm" aria-live="polite"></span>
+        </div>
+        <div class="pane-controls">
+          <button id="rng-export-xlsx-btn" class="mini-btn" type="button" disabled>RNG Biogas .xlsx</button>
+          <button id="rng-copy-md-btn" class="mini-btn" type="button" disabled>Copy RNG Memo</button>
+          <button id="close-rng-btn" class="mini-btn" type="button">Close</button>
+        </div>
+      </div>
+      <div id="rng-summary-grid" class="covenants-grid"></div>
+      <div class="table-wrap">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Biogas scfm Physics, EPA D3 RIN (11.727/MMBtu) &amp; Negative CI / §45Z Stack, OpEx/CFADS Bridge, Interconnect CapEx &amp; LTC, DSCR/LLCR, Gas-Rights Tail Cushion, DSRA &amp; IG Offtaker Mix</th>
+              <th>Expected</th>
+              <th>Actual</th>
+              <th>Cells</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="rng-checks-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- v3.0.0 / v12.2.0: Unified 100-Pillar Institutional IC Deal-Room Diligence Suite Drawer (100×1% = 100% EXACT!) -->
     <section id="dealroom-panel" class="panel dealroom-panel hidden">
       <div class="panel-head">
@@ -6494,7 +6526,7 @@
   </div>
 
   <footer class="footer">
-    <div><strong>Crossfoot v20.9.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
+    <div><strong>Crossfoot v21.0.0</strong> &mdash; Automated mathematical tie-out (not a GAAP audit opinion or attestation). 100% client-side verification (<code>CSP connect-src 'none'</code>).</div>
   </footer>
 
   <script type="module" src="./main.js"></script>
